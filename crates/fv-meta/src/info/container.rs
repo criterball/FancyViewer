@@ -24,6 +24,8 @@ const MAX_TIFF: u64 = 64 << 20;
 #[derive(Default, Debug)]
 pub struct Found {
     pub tiff: Option<Tiff>,
+    /// The raw TIFF block `tiff` was read from (offsets in it, such as the thumbnail's, point into this).
+    pub exif_block: Option<Vec<u8>>,
     pub xmp: Vec<Vec<u8>>,
     pub iim: Option<Vec<u8>>,
     pub comment: Option<String>,
@@ -33,6 +35,13 @@ pub struct Found {
 }
 
 impl Found {
+    fn set_tiff(&mut self, block: &[u8]) {
+        if let Some(t) = tiff::parse(block) {
+            self.tiff = Some(t);
+            self.exif_block = Some(block.to_vec());
+        }
+    }
+
     fn prop(&mut self, group: &str, name: &str, value: impl Into<String>) {
         let v = value.into();
         if !v.is_empty() {
@@ -63,8 +72,13 @@ pub fn read<R: Read + Seek>(r: &mut R, format: Format, file_len: u64) -> Found {
         Format::Webp => webp(r, &mut f),
         Format::Tiff => {
             let mut d = Vec::new();
-            if r.seek(SeekFrom::Start(0)).is_ok() && r.take(MAX_TIFF.min(file_len)).read_to_end(&mut d).is_ok() {
-                f.tiff = tiff::parse(&d);
+            if r.seek(SeekFrom::Start(0)).is_ok()
+                && r.take(MAX_TIFF.min(file_len)).read_to_end(&mut d).is_ok()
+                && let Some(t) = tiff::parse(&d)
+            {
+                // The whole file is the block: moved, not copied.
+                f.tiff = Some(t);
+                f.exif_block = Some(d);
             }
         }
         Format::Heif | Format::Avif => heif(r, &mut f, file_len),
@@ -128,7 +142,7 @@ fn jpeg(r: &mut dyn Src, f: &mut Found) {
                 0xE0 if d.starts_with(b"JFIF\0") && d.len() >= 7 => {
                     f.prop("JFIF", "JFIFVersion", format!("{}.{:02}", d[5], d[6]))
                 }
-                0xE1 if d.starts_with(b"Exif\0\0") && f.tiff.is_none() => f.tiff = tiff::parse(&d[6..]),
+                0xE1 if d.starts_with(b"Exif\0\0") && f.tiff.is_none() => f.set_tiff(&d[6..]),
                 0xE1 if d.starts_with(XMP_SIG) => f.xmp.push(d[XMP_SIG.len()..].to_vec()),
                 0xED if d.starts_with(b"Photoshop 3.0\0") && f.iim.is_none() => {
                     f.iim = super::iptc::from_photoshop(&d[14..]).map(<[u8]>::to_vec);
@@ -194,7 +208,7 @@ fn png(r: &mut dyn Src, f: &mut Found) {
                     f.prop("PNG", "ColorType", colour);
                     f.prop("PNG", "Interlace", if d[12] == 1 { "Adam7" } else { "None" });
                 }
-                b"eXIf" if f.tiff.is_none() => f.tiff = tiff::parse(&d),
+                b"eXIf" if f.tiff.is_none() => f.set_tiff(&d),
                 b"pHYs" if d.len() >= 9 && d[8] == 1 => {
                     let ppm = u32::from_be_bytes([d[0], d[1], d[2], d[3]]) as f64;
                     f.prop("PNG", "Resolution", format!("{} dpi", super::exiftags::num(ppm * 0.0254, 0)));
@@ -276,7 +290,7 @@ fn webp(r: &mut dyn Src, f: &mut Found) {
                 }
                 b"EXIF" if f.tiff.is_none() => {
                     let tiff_bytes = d.strip_prefix(b"Exif\0\0").unwrap_or(&d);
-                    f.tiff = tiff::parse(tiff_bytes);
+                    f.set_tiff(tiff_bytes);
                 }
                 b"XMP " => f.xmp.push(d.clone()),
                 b"ANIM" => f.prop("WebP", "Animated", "Yes"),
@@ -478,7 +492,9 @@ fn heif(r: &mut dyn Src, f: &mut Found, file_len: u64) {
                 && b.len() > 4
             {
                 let skip = u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as usize;
-                f.tiff = b.get(4 + skip..).and_then(tiff::parse);
+                if let Some(block) = b.get(4 + skip..) {
+                    f.set_tiff(block);
+                }
             }
         } else if kind == b"mime"
             && content.starts_with("application/rdf+xml")

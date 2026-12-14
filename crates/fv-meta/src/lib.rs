@@ -85,11 +85,7 @@ fn read_content(f: &FileEntry, facts: &mut Facts) -> io::Result<()> {
     let mut file = File::open(&f.abs)?;
     match f.format {
         Format::Jpeg | Format::Png | Format::Webp | Format::Heif | Format::Avif | Format::Tiff => {
-            match exif::read(&mut file, f.format, TIFF_EXIF_LIMIT) {
-                Ok(Some(e)) => facts.exif = Some(e),
-                Ok(None) => {}
-                Err(e) => facts.warnings.push(format!("metadata_error: EXIF unreadable ({e})")),
-            }
+            facts.exif = exif::read(&mut file, f.format);
             if f.format == Format::Jpeg {
                 file.seek(SeekFrom::Start(0))?;
                 if let Some(x) = sidecar::jpeg_xmp(&mut BufReader::new(&mut file))? {
@@ -121,13 +117,13 @@ pub fn raw_preview(path: &std::path::Path) -> Option<Vec<u8>> {
 /// `None` when the file has no readable EXIF.
 pub fn exif_info(path: &std::path::Path, format: Format) -> Option<ExifInfo> {
     let mut f = File::open(path).ok()?;
-    exif::read(&mut f, format, TIFF_EXIF_LIMIT).ok().flatten()
+    exif::read(&mut f, format)
 }
 
 /// EXIF orientation (1–8) and embedded JPEG thumbnail of an image file.
 pub fn orientation_and_thumbnail(path: &std::path::Path, format: Format) -> (Option<u16>, Option<Vec<u8>>) {
     match File::open(path) {
-        Ok(mut f) => exif::orientation_and_thumbnail(&mut f, format, TIFF_EXIF_LIMIT),
+        Ok(mut f) => exif::orientation_and_thumbnail(&mut f, format),
         Err(_) => (None, None),
     }
 }

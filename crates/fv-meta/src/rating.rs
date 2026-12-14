@@ -149,23 +149,12 @@ fn sidecar_rating(path: &Path) -> Option<u8> {
 }
 
 fn exif_rating(path: &Path, format: Format) -> Option<u8> {
-    use exif::{Context, In, Reader, Tag};
-    let mut reader = Reader::new();
-    reader.continue_on_error(true);
     let mut f = File::open(path).ok()?;
-    let parsed = if format == Format::Tiff {
-        let mut buf = Vec::new();
-        (&mut f).take(TIFF_LIMIT).read_to_end(&mut buf).ok()?;
-        reader.read_raw(buf)
-    } else {
-        reader.read_from_container(&mut BufReader::new(f))
-    };
-    let e = match parsed {
-        Ok(e) => e,
-        Err(exif::Error::PartialResult(p)) => p.into_inner().0,
-        Err(_) => return None,
-    };
-    let v = e.get_field(Tag(Context::Tiff, 0x4746), In::PRIMARY)?.value.get_uint(0)?;
+    let len = f.metadata().ok()?.len();
+    // TIFF-based files: IFD0 (where Rating lives) is at the start, so a bounded start is enough.
+    let len = if format == Format::Tiff { len.min(TIFF_LIMIT) } else { len };
+    let t = crate::info::container::read(&mut f, format, len).tiff?;
+    let v = t.get(crate::info::tiff::Ifd::Image, 0x4746)?.first_u32()?;
     // Stored as SHORT, so "-1" (rejected) arrives as 65535.
     Some(if v > 5 { 0 } else { v as u8 })
 }
