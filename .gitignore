@@ -1,0 +1,20 @@
+# Build output. Rebuilt from source.
+/target/
+
+# Ready-built programs go to GitHub Releases, never into the repository.
+/dist/
+*.app
+*.dmg
+*.exe
+*.zip
+
+# Portable data next to a built FancyViewer (settings, thumbnail cache).
+FancyViewerData/
+
+# Bundled tools (ExifTool) are fetched and checked by the build script, never kept in git.
+/tools/
+
+# Test photos stay local.
+/testdata/
+
+.DS_Store

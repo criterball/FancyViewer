@@ -1,0 +1,22 @@
+[package]
+name = "fv-video"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A poster frame for MP4/MOV videos in pure Rust (photocraft's craft-media + craft-video, MIT OR Apache-2.0), no FFmpeg needed."
+
+[dependencies]
+# photocraft / craft-libs, pinned to the same reviewed commit as fv-image (docs/THIRD_PARTY_POLICY.md).
+craft-media = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", default-features = false, features = ["isobmff"] }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", features = ["h264-decode", "hevc-decode", "vp9-decode", "av1-decode"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", default-features = false, features = ["aac-decode", "alac-decode", "opus-decode", "ac3-decode", "mp3-decode"] }
+rayon = "1.12.0"
+
+[target.'cfg(windows)'.dependencies]
+# Windows Media Foundation (part of Windows): hardware video decoding for playback.
+windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Foundation"] }
+
+[lints]
+workspace = true
+

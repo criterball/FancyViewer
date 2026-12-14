@@ -1,0 +1,30 @@
+[package]
+name = "fv-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FancyViewer's application logic without a user interface (edit session, file housekeeping with Undo, ExifTool)."
+
+[dependencies]
+fv-files = { path = "../fv-files" }
+fv-adjust = { path = "../fv-adjust" }
+blake3 = "1.8.7"
+fv-image = { path = "../fv-image" }
+fv-meta = { path = "../fv-meta" }
+fv-model = { path = "../fv-model" }
+fv-platform = { path = "../fv-platform" }
+fv-scan = { path = "../fv-scan" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+trash = "5.4.0"
+rayon = "1.12.0"
+fv-thumb = { path = "../fv-thumb" }
+fv-video = { path = "../fv-video" }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

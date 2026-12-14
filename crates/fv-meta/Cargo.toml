@@ -1,0 +1,20 @@
+[package]
+name = "fv-meta"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fv-model = { version = "0.1.0", path = "../fv-model" }
+fv-platform = { version = "0.1.0", path = "../fv-platform" }
+fv-scan = { version = "0.1.0", path = "../fv-scan" }
+kamadak-exif = "0.6.2"
+quick-xml = "0.42.0"
+regex = "1.13.2"
+serde_json = "1.0.154"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

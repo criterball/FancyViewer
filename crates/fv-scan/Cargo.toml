@@ -1,0 +1,15 @@
+[package]
+name = "fv-scan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fv-model = { version = "0.1.0", path = "../fv-model" }
+walkdir = "2.5.0"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

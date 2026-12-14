@@ -1,0 +1,19 @@
+[package]
+name = "fv-thumb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fv-image = { version = "0.1.0", path = "../fv-image" }
+fv-meta = { version = "0.1.0", path = "../fv-meta" }
+fv-model = { version = "0.1.0", path = "../fv-model" }
+fv-scan = { version = "0.1.0", path = "../fv-scan" }
+fv-video = { version = "0.1.0", path = "../fv-video" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "bmp", "webp"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

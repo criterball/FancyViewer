@@ -1,0 +1,66 @@
+## start | Getting started
+FancyViewer opens in the **File browser**: the folder tree on the left, the pictures of the open folder on the right as thumbnails. Double-click a picture (or press Enter) to see it full screen; Esc brings you back.
+
+- **Browse:** click a folder in the tree, or type in the path box at the top. Backspace goes up one folder.
+- **View:** in the full-screen viewer, ← and → go to the previous and next picture, ↑ and ↓ to the previous and next folder.
+- **Edit:** move the mouse to the left edge of the screen for rotate, crop, resize, colour and light, retouch and more.
+
+FancyViewer is portable: its settings and thumbnails are kept in the `FancyViewerData` folder next to the app, nothing is written elsewhere on your Mac.
+
+## browse | The File browser
+The browser shows **all** files of a folder, so nothing gets missed. Use *Show* at the top to see only pictures with a number of stars, tagged files, or names containing some text. **S**, **M** and **L** change the thumbnail size; Tiles, List and Details show more about each file.
+
+Right-click files for copy, move, rename and delete. Almost everything can be undone with Cmd+Z, except *Delete permanently*. Files moved to the Trash can be put back from the Trash in Finder (select them and choose *Put Back*).
+
+**Favourite folders:** right-click a folder and choose *Add to favourites*, or press **Cmd+D** in the open folder. Favourites are listed at the top of the tree.
+
+**Videos** from phones and cameras (MP4 and MOV, also HEVC) get a thumbnail and play in the viewer.
+
+## viewer | The full-screen viewer
+The picture fills the screen. Move the mouse to an edge to open a panel:
+
+- **left:** editing (rotate, flip, crop, resize, straighten, canvas, colour and light, retouch, frame and watermark, save)
+- **right:** information (EXIF), with an Edit button
+- **top:** all pictures of the folder as a strip
+- **bottom:** previous / next and zoom
+
+**Moving around:** ← → previous / next picture, Cmd+← Cmd+→ first / last picture of the folder, ↑ ↓ the previous / next folder beside this one (folders without pictures are skipped). The mouse wheel also goes to the next and previous picture.
+
+**Zoom:** 0 fits the picture to the screen, 1 shows real size, 2 to 9 zoom to 200 % … 900 %, + and − zoom in and out. Drag to move a zoomed picture. Hold the left mouse button on a fitted picture for a magnifier.
+
+## edit | Editing
+Edits happen in memory; the file is only written when you choose *Save as…*. If you leave a picture with changes, FancyViewer asks first.
+
+**Colour and light** (C): *Auto* sets brightness, contrast and colour, and every slider can be changed afterwards. Hold *Before* to compare; double-click a slider to reset it.
+
+**Crop** (X), **Resize** (Cmd+R), **Straighten** (T), **Retouch** (E: red eye, heal, clone, draw and text) and **Frame and watermark** (F).
+
+**Lossless crop** (Crop → *Lossless crop to a new file*) cuts a JPEG without compressing it again, so no quality is lost. A JPEG that was only rotated or flipped is also saved without loss.
+
+**Saving:** by default a new copy is made next to the original. If you choose *Replace the original*, the original is kept in a hidden `.fancyviewer` folder next to it, so Cmd+Z can bring it back.
+
+## organise | Stars, compare and batch jobs
+**Stars and tags:** select pictures and press **1** to **5** to give them stars, **0** removes them (in the viewer: Cmd+1 to Cmd+5). Stars are written into the picture itself, in the standard place other photo programs read, with a safety copy first; the file dates stay the same. **Q** tags a file; tags are kept in FancyViewer's own list and do not change the file.
+
+**Compare side by side:** select 2 to 4 pictures (Cmd+click) and press **P**. They zoom and move together so you see the same spot in each.
+
+**Batch convert and resize** (F3) makes copies in a new `Converted` folder as JPEG, PNG, TIFF or WebP, optionally smaller. **Batch rename** (F4) builds new names from parts and shows every new name before anything happens. Originals are never changed, and Cmd+Z undoes both.
+
+**Create** (right-click): a contact sheet, pictures joined into one, a PDF, or a ZIP.
+
+**Slideshow** (S): choose how long each picture stays, the change effect, captions, random order and music. Space pauses, ← → go back and on, Esc stops.
+
+## safety | How your files are kept safe
+- Copies are **checked**: FancyViewer reads each copy back and compares its fingerprint with the original.
+- Existing files are **never overwritten**; a name clash gets “(2)”.
+- File **dates** are kept when copying and when writing stars or information.
+- Before a picture's information is changed, a **safety copy** is made, and Cmd+Z puts it back.
+- Nothing leaves your Mac. FancyViewer does not use the internet.
+
+## keys | Shortcut keys
+[[KEYS]]
+
+## about | About FancyViewer
+FancyViewer is a picture viewer and browser for macOS. It is free software under the GNU General Public License, version 3 or later: you may use, share and change it, and changed versions must stay free too. It comes with no warranty — keep a backup of pictures that matter.
+
+Star ratings and picture information are written with ExifTool by Phil Harvey (free software, included with FancyViewer).

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b4bd8"/>
+      <stop offset="1" stop-color="#1b1f4a"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd27a"/>
+      <stop offset="1" stop-color="#ff8a5c"/>
+    </linearGradient>
+    <clipPath id="photo"><rect x="232" y="262" width="560" height="440" rx="28"/></clipPath>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/>
+  <rect x="208" y="238" width="608" height="548" rx="44" fill="#f4f1ea"/>
+  <g clip-path="url(#photo)">
+    <rect x="232" y="262" width="560" height="440" fill="url(#sky)"/>
+    <circle cx="640" cy="372" r="54" fill="#fff4d6"/>
+    <path d="M232 702 L392 482 L492 602 L582 512 L792 702 Z" fill="#2f6b5a"/>
+    <path d="M232 702 L392 482 L452 562 L372 702 Z" fill="#3f8a72"/>
+  </g>
+  <path d="M760 168 L782 230 L844 252 L782 274 L760 336 L738 274 L676 252 L738 230 Z" fill="#ffe27a"/>
+  <path d="M856 330 L866 356 L892 366 L866 376 L856 402 L846 376 L820 366 L846 356 Z" fill="#ffffff" opacity="0.85"/>
+</svg>
