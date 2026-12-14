@@ -1,7 +1,8 @@
 //! The viewer's information fly-out: File facts, then three tabs like the Tauri app — EXIF (a summary of the
 //! useful tags), All tags (searchable), Edit (date taken, title, description, keywords, author, copyright,
-//! JPEG comment, GPS position). Reading and writing go through `fv_app::meta` (the ExifTool that ships with
-//! FancyViewer) on a worker thread; a write keeps a verified backup, so Ctrl+Z in the browser puts it back.
+//! JPEG comment, GPS position). Reading is FancyViewer's own code, writing uses the ExifTool that ships with
+//! FancyViewer (both through `fv_app::meta`, on a worker thread); a write keeps a verified backup, so Cmd+Z in
+//! the browser puts it back.
 
 use crate::{bold, browse, colors, icons};
 use egui::{Color32, RichText};
@@ -11,22 +12,22 @@ use std::sync::mpsc::{Receiver, channel};
 
 const ROWS: &[(&str, &[&str])] = &[
     ("Camera", &["Make", "Model"]),
-    ("Lens", &["LensModel", "Lens", "LensID"]),
-    ("Date taken", &["DateTimeOriginal", "CreateDate"]),
+    ("Lens", &["LensModel", "Lens", "LensSpecification"]),
+    ("Date taken", &["DateTimeOriginal", "DateTimeDigitized", "CreateDate", "CreationDate"]),
     ("Exposure", &["ExposureTime"]),
     ("Aperture", &["FNumber"]),
     ("ISO", &["ISO"]),
     ("Focal length", &["FocalLength"]),
-    ("35 mm equivalent", &["FocalLengthIn35mmFormat"]),
+    ("35 mm equivalent", &["FocalLengthIn35mmFilm"]),
     ("Flash", &["Flash"]),
     ("Program", &["ExposureProgram"]),
     ("Metering", &["MeteringMode"]),
-    ("Exposure bias", &["ExposureCompensation"]),
+    ("Exposure bias", &["ExposureBiasValue"]),
     ("Picture size", &["ImageSize"]),
     ("Title", &["Title", "XPTitle", "ObjectName"]),
     ("Description", &["Description", "ImageDescription", "Caption-Abstract"]),
     ("Keywords", &["Subject", "Keywords", "XPKeywords"]),
-    ("Author", &["Creator", "Artist", "By-line"]),
+    ("Author", &["Creator", "Artist", "By-line", "XPAuthor"]),
     ("Copyright", &["Rights", "Copyright", "CopyrightNotice"]),
     ("Place", &["City", "State", "Country"]),
     ("Software", &["Software"]),
@@ -126,7 +127,7 @@ impl InfoPanel {
     }
 
     fn start_edit(&mut self) {
-        let dt = [self.find("DateTimeOriginal"), self.find("CreateDate")]
+        let dt = [self.find("DateTimeOriginal"), self.find("DateTimeDigitized"), self.find("CreateDate")]
             .into_iter()
             .find(|s| !s.is_empty())
             .unwrap_or_default();

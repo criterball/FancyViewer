@@ -1,7 +1,7 @@
 //! The EXIF / file information panel and its edit mode.
 //!
-//! Reading and writing use the ExifTool that ships with FancyViewer (no
-//! network). Before a write the file is backed up (verified copy) into
+//! Reading is our own code (`fv_meta::info`). Writing uses the ExifTool that
+//! ships with FancyViewer (no network). Before a write the file is backed up (verified copy) into
 //! `<folder>/.fancyviewer/info-backups/<run>/`, so Ctrl+Z can put it back.
 
 use crate::fileops::{self, Op, Undo};
@@ -18,7 +18,7 @@ pub struct Tag {
 
 #[derive(Serialize, Default)]
 pub struct MetaInfo {
-    /// Every tag ExifTool found ("group" = where it is stored, e.g. ExifIFD, XMP-dc).
+    /// Every tag found ("group" = where it is stored, e.g. Exif, GPS, XMP-dc, IPTC).
     pub tags: Vec<Tag>,
     /// Signed decimal degrees, if the photo has a position.
     pub gps: Option<(f64, f64)>,
@@ -31,59 +31,18 @@ fn run_exiftool(args: Vec<String>) -> Res<Vec<String>> {
     et.run(&args).map_err(err)
 }
 
-fn value_text(v: &serde_json::Value) -> String {
-    match v {
-        serde_json::Value::String(s) => s.clone(),
-        serde_json::Value::Array(a) => a.iter().map(value_text).collect::<Vec<_>>().join("; "),
-        serde_json::Value::Null => String::new(),
-        other => other.to_string(),
-    }
-}
-
 pub const WRITABLE: &[&str] = &[
     "jpg", "jpeg", "jpe", "tif", "tiff", "png", "webp", "heic", "heif", "dng", "cr2", "nef", "arw", "orf", "rw2", "pef",
 ];
 
 pub fn read(file: &Path) -> Res<MetaInfo> {
-    let out = run_exiftool(
-        // No -q here: it would also hide the {ready} line that ends each answer.
-        ["-charset", "filename=utf8", "-j", "-G1", "-c", "%+.6f", "-api", "LargeFileSupport=1"]
-            .into_iter()
-            .map(String::from)
-            .chain([file.to_string_lossy().into_owned()])
-            .collect(),
-    )?;
-    let text = out.join("\n");
-    let start = text.find('[').ok_or("ExifTool gave no answer for this file.")?;
-    let end = text.rfind(']').filter(|&e| e > start).ok_or("ExifTool gave an incomplete answer.")?;
-    let json: serde_json::Value = serde_json::from_str(&text[start..=end]).map_err(err)?;
-    let obj = json.get(0).and_then(|o| o.as_object()).ok_or("no information")?;
-    let mut info = MetaInfo::default();
-    let (mut lat, mut lon) = (None, None);
-    for (k, v) in obj {
-        let (group, name) = k.split_once(':').unwrap_or(("", k.as_str()));
-        // Leave out ExifTool's own bookkeeping and big binary blobs.
-        if matches!(group, "ExifTool" | "System") && !matches!(name, "FileSize" | "FileModifyDate" | "FileCreateDate")
-            || name == "SourceFile"
-        {
-            continue;
-        }
-        let value = value_text(v);
-        if value.starts_with("(Binary data") {
-            continue;
-        }
-        if name == "GPSLatitude" && lat.is_none() {
-            lat = value.trim().parse::<f64>().ok();
-        }
-        if name == "GPSLongitude" && lon.is_none() {
-            lon = value.trim().parse::<f64>().ok();
-        }
-        info.tags.push(Tag { group: group.into(), name: name.into(), value });
-    }
-    info.gps = lat.zip(lon);
+    let i = fv_meta::info::read_info(file).map_err(err)?;
     let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    info.writable = WRITABLE.contains(&ext.as_str());
-    Ok(info)
+    Ok(MetaInfo {
+        tags: i.tags.into_iter().map(|t| Tag { group: t.group, name: t.name, value: t.value }).collect(),
+        gps: i.gps,
+        writable: WRITABLE.contains(&ext.as_str()),
+    })
 }
 
 /// Fields the edit mode can change. `None` = leave as it is; `Some("")` = remove.
@@ -413,7 +372,7 @@ mod exiftool_tests {
         };
         let after = write(&f, &c).unwrap();
         let get = |n: &str| after.tags.iter().find(|t| t.name == n).map(|t| t.value.clone()).unwrap_or_default();
-        assert_eq!(get("DateTimeOriginal"), "2004:05:06 14:30:00");
+        assert_eq!(get("DateTimeOriginal"), "2004-05-06 14:30:00");
         assert_eq!(get("Title"), "Beach");
         assert!(get("Subject").contains("sea") && get("Subject").contains("sun"));
         let (lat, lon) = after.gps.unwrap();

@@ -11,6 +11,7 @@ use std::io::{self, BufReader, Read, Seek, SeekFrom};
 
 mod damage;
 mod exif;
+pub mod info;
 pub mod names;
 pub mod preview;
 mod qt;

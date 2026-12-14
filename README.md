@@ -22,6 +22,9 @@ full screen, make quick edits, and tidy up, all without importing anything into 
 
 Formats: JPEG, PNG, TIFF, WebP, GIF, BMP, HEIC, RAW previews, and MP4 / MOV video.
 
+Picture information (EXIF, GPS, XMP, IPTC) is read by FancyViewer's own code, written from the public
+standards and tested against ExifTool. ExifTool is bundled only for writing.
+
 ## Build
 
 Needs Rust (rustup, edition 2024) and the Xcode command line tools.
@@ -44,7 +47,7 @@ The app is signed ad hoc, not by a registered developer. The first time, right-c
 | `crates/fv-app` | file operations with undo, batch jobs, stars, picture information, printing to PDF |
 | `crates/fv-image`, `fv-video`, `fv-thumb` | decoding, video frames, the thumbnail cache |
 | `crates/fv-adjust` | colour and light, effects, retouch |
-| `crates/fv-meta`, `fv-scan` | reading EXIF, XMP and video metadata; recognising file formats |
+| `crates/fv-meta`, `fv-scan` | our own EXIF / GPS / XMP / IPTC reader (`fv-meta/src/info`), video metadata; recognising file formats |
 | `crates/fv-files`, `fv-platform`, `fv-model` | verified copy, ExifTool process, system calls, shared types |
 
 ## Licence

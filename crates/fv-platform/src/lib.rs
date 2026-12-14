@@ -153,9 +153,33 @@ pub fn local_utc_offset_min() -> i32 {
         let extra = if kind == 2 { tz.DaylightBias } else { tz.StandardBias };
         -(tz.Bias + extra)
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
+    {
+        local_offset_at_min(
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64),
+        )
+    }
+    #[cfg(not(any(windows, unix)))]
     {
         0
+    }
+}
+
+/// The local offset from UTC, in minutes, at the moment `unix` (seconds since 1970), with that day's summer
+/// time. On Windows the current offset is used.
+pub fn local_offset_at_min(unix: i64) -> i32 {
+    #[cfg(unix)]
+    {
+        let t: libc::time_t = unix as libc::time_t;
+        // SAFETY: plain data, filled by localtime_r; both pointers point to locals.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        let ok = unsafe { !libc::localtime_r(&t, &mut tm).is_null() };
+        if ok { (tm.tm_gmtoff / 60) as i32 } else { 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = unix;
+        local_utc_offset_min()
     }
 }
 
