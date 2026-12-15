@@ -49,6 +49,8 @@ pub struct AppPrefs {
     pub tree_max: f32,
     /// How the full-screen viewer first shows a picture.
     pub view_size: ViewSize,
+    /// For each kind of file FancyViewer was made the default for: the app that had it before (to give back).
+    pub previous_apps: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for AppPrefs {
@@ -60,6 +62,7 @@ impl Default for AppPrefs {
             window: None,
             tree_max: 360.0,
             view_size: ViewSize::ShrinkOnly,
+            previous_apps: Default::default(),
         }
     }
 }
@@ -81,6 +84,7 @@ pub struct SettingsScr {
     prescan: Option<(usize, usize, String)>,
     cancel: Arc<AtomicBool>,
     ask: Option<Ask>,
+    open_with: crate::defaults::State,
     tx: Sender<Msg>,
     rx: Receiver<Msg>,
 }
@@ -98,6 +102,7 @@ impl Default for SettingsScr {
             folder: String::new(),
             deep: true,
             previews: false,
+            open_with: Default::default(),
             prescan: None,
             cancel: Arc::new(AtomicBool::new(false)),
             ask: None,
@@ -191,6 +196,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         start_up(app, ui);
         ui.add_space(12.0);
         viewing(app, ui);
+        ui.add_space(12.0);
+        crate::defaults::card(app, &mut s.open_with, ui);
         ui.add_space(12.0);
         thumbs(app, &mut s, ui, &ctx);
         ui.add_space(8.0);

@@ -7,6 +7,7 @@
 
 mod anim;
 mod batchdlg;
+mod defaults;
 mod browse;
 mod browser;
 mod colorui;

@@ -16,6 +16,7 @@ mod awake;
 mod child;
 mod gpu;
 mod memory;
+pub mod default_app;
 pub mod opened;
 pub mod print;
 mod recycle;

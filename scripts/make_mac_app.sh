@@ -78,7 +78,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
         <string>public.heic</string>
         <string>public.heif</string>
         <string>public.avif</string>
-        <string>public.jxl</string>
+        <string>public.jpeg-xl</string>
         <string>public.jpeg-2000</string>
         <string>com.adobe.photoshop-image</string>
         <string>public.svg-image</string>
@@ -90,6 +90,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
         <string>com.sgi.sgi-image</string>
         <string>public.camera-raw-image</string>
         <string>com.adobe.raw-image</string>
+        <string>com.adobe.photoshop-large-image</string>
+        <string>com.microsoft.dds</string>
+        <string>org.nema.dicom</string>
+        <string>com.canon.cr2-raw-image</string>
+        <string>com.canon.cr3-raw-image</string>
+        <string>com.nikon.raw-image</string>
+        <string>com.sony.arw-raw-image</string>
+        <string>com.fuji.raw-image</string>
+        <string>com.olympus.raw-image</string>
+        <string>com.panasonic.rw2-raw-image</string>
       </array>
     </dict>
     <dict>
@@ -107,6 +117,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
         <string>public.mpeg-2-transport-stream</string>
         <string>public.mpeg</string>
         <string>public.mpeg-2-video</string>
+        <string>com.apple.m4v-video</string>
+        <string>public.avchd-mpeg-2-transport-stream</string>
+        <string>public.3gpp</string>
       </array>
     </dict>
     <dict>
