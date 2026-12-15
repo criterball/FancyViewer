@@ -68,6 +68,9 @@ impl ThumbSize {
     }
 }
 
+/// Files handed to Photos for deletion, and how many Photos deleted.
+type PhotosAnswer = (Vec<PathBuf>, Result<usize, String>);
+
 pub enum Tex {
     Ready(egui::TextureHandle, Option<(u32, u32)>),
     Failed(String),
@@ -137,6 +140,8 @@ struct App {
     note: Option<(String, std::time::Instant)>,
     /// A running Undo (file operations block, so they run on a thread).
     undo_rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
+    /// A deletion handed to Photos: the files asked for, and Photos' answer.
+    photos_rx: Option<std::sync::mpsc::Receiver<PhotosAnswer>>,
     /// Test driver (only with FANCYVIEWER_DRIVE set).
     driver: Option<drive::Driver>,
     /// The video playing in the viewer.
@@ -231,6 +236,7 @@ impl App {
             editor: editor::Editor::new(cc.egui_ctx.clone()),
             note: None,
             undo_rx: None,
+            photos_rx: None,
             driver: drive::Driver::from_env(),
             player: None,
             anim: None,
@@ -265,6 +271,54 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         fv_platform::opened::set_waker(move || ctx.request_repaint());
         app
+    }
+
+    /// Pictures of the Photos library are deleted by Photos itself: macOS asks the user, and they go to
+    /// Photos' Recently Deleted album (nothing in the library's folder is touched by FancyViewer).
+    pub(crate) fn photos_delete(&mut self, items: Vec<PathBuf>, ctx: &egui::Context) {
+        if self.photos_rx.is_some() {
+            return;
+        }
+        let mut uuids: Vec<String> = items.iter().filter_map(|p| fv_platform::photos::uuid_of(p)).collect();
+        uuids.sort();
+        uuids.dedup();
+        if uuids.is_empty() {
+            self.note = Some(("Only pictures and videos of the library can be deleted.".into(), std::time::Instant::now()));
+            return;
+        }
+        self.note = Some(("Asking Photos to delete…".into(), std::time::Instant::now()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let r = fv_platform::photos::delete(&uuids);
+            let _ = tx.send((items, r));
+            ctx.request_repaint();
+        });
+        self.photos_rx = Some(rx);
+    }
+
+    fn photos_answer(&mut self) {
+        let Some(Ok((items, r))) = self.photos_rx.as_ref().map(|rx| rx.try_recv()) else { return };
+        self.photos_rx = None;
+        let msg = match r {
+            Ok(n) => {
+                let gone: std::collections::HashSet<String> =
+                    items.iter().filter_map(|p| fv_platform::photos::uuid_of(p)).collect();
+                let keep = |e: &browse::Entry| fv_platform::photos::uuid_of(&e.path).is_none_or(|u| !gone.contains(&u));
+                if let Some(l) = &mut self.listing {
+                    l.all.retain(keep);
+                    l.entries.retain(keep);
+                }
+                self.selected = None;
+                self.picked.clear();
+                format!(
+                    "{n} {} moved to \"Recently Deleted\" in Photos (they can be recovered there for 30 days).",
+                    if n == 1 { "picture" } else { "pictures" }
+                )
+            }
+            Err(e) => e,
+        };
+        self.note = Some((msg, std::time::Instant::now()));
     }
 
     /// A file or folder the system asked us to open (Finder, Open With, the Dock icon): a folder is shown in
@@ -305,8 +359,8 @@ impl App {
                 if browse::is_photos_library(&l.path) {
                     self.note = Some((
                         format!(
-                            "Photos library: {} pictures and videos, shown by date taken. View only: nothing here is \
-                             ever changed. To edit one, copy it to another folder first.",
+                            "Photos library: {} pictures and videos, shown by date taken. FancyViewer does not change \
+                             files here; Delete asks Photos to delete. To edit one, copy it to another folder first.",
                             l.all.len()
                         ),
                         std::time::Instant::now(),
@@ -556,6 +610,7 @@ impl eframe::App for App {
             self.write_state();
         }
         self.take_finished(&ctx);
+        self.photos_answer();
         // Files sent by Finder (the last one is shown when several come at once).
         if let Some(p) = fv_platform::opened::take().pop() {
             self.open_path(&p);

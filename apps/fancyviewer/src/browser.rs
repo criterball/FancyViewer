@@ -1409,8 +1409,16 @@ impl App {
 
     fn act(&mut self, a: Act, ctx: &egui::Context) {
         let say = |app: &mut App, m: String| app.note = Some((m, Instant::now()));
-        // The Photos library is view only: say so at once instead of asking first and refusing later.
+        // The Photos library is otherwise view only: say so at once instead of asking first and refusing later.
         let in_library = self.listing.as_ref().is_some_and(|l| fv_app::fileops::in_photos_library(&l.path));
+        if in_library && matches!(a, Act::Delete(_)) {
+            // Deleting is done by Photos itself (it asks, and keeps them in Recently Deleted).
+            let items: Vec<PathBuf> = self.picked_entries().into_iter().map(|e| e.path).collect();
+            if !items.is_empty() {
+                self.photos_delete(items, ctx);
+            }
+            return;
+        }
         let changes = matches!(
             a,
             Act::Delete(_)
@@ -1425,8 +1433,8 @@ impl App {
         if in_library && changes {
             say(
                 self,
-                "The Photos library is view only: FancyViewer never changes it. Copy pictures to another folder \
-                 (Cmd+C, then Cmd+V there) to work with them."
+                "In the Photos library, FancyViewer only views and deletes (through Photos). Copy pictures to another \
+                 folder (Cmd+C, then Cmd+V there) to work with them."
                     .into(),
             );
             return;

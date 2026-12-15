@@ -129,6 +129,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
       <key>LSItemContentTypes</key><array><string>public.folder</string></array>
     </dict>
   </array>
+  <key>NSPhotoLibraryUsageDescription</key><string>FancyViewer asks Photos to delete the pictures you delete in the Photos library (they go to Recently Deleted), and leaves deleted ones out of its list.</string>
   <key>NSAppleEventsUsageDescription</key><string>FancyViewer asks Finder to move files to the Trash, so “Put Back” works.</string>
 </dict>
 </plist>

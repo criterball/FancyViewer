@@ -180,6 +180,11 @@ fn photos_library(lib: &Path) -> Result<Listing, String> {
             }
         }
     }
+    // Pictures deleted in Photos keep their files until Recently Deleted is emptied: leave them out when
+    // Photos can tell us which ones it still has (only once FancyViewer was allowed to use the library).
+    if let Some(present) = fv_platform::photos::present() {
+        files.retain(|(p, _)| fv_platform::photos::uuid_of(p).is_none_or(|u| present.contains(&u)));
+    }
     // The date taken of each picture, read in parallel (our own EXIF reader: a few ms each).
     let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
     let chunk = files.len().div_ceil(workers).max(1);

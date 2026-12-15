@@ -18,6 +18,7 @@ mod gpu;
 mod memory;
 pub mod default_app;
 pub mod opened;
+pub mod photos;
 pub mod print;
 mod recycle;
 mod rename;
