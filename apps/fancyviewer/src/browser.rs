@@ -1,4 +1,4 @@
-//! The File browser, like the Tauri app's: the folder tree (favourites, places, drives — or "only this
+//! The File browser: the folder tree (favourites and places — or "only this
 //! folder"), the folder's files as Thumbnails S / M / L, Tiles, List or Details (sortable columns), several
 //! picked at once, right-click menus and housekeeping (new folder, rename, copy / move / paste, Trash or
 //! delete permanently, remove photo information) with a progress card and Stop, and the old shortcut keys.
@@ -147,6 +147,9 @@ fn folder_tools(ui: &mut egui::Ui, path: &Path, acts: &mut Vec<Act>) {
 type Deferred = Box<dyn FnOnce(&mut App, &egui::Context)>;
 
 const LABEL_H: f32 = 22.0;
+/// Narrowest and widest the folder tree can be.
+const MIN_TREE: f32 = 140.0;
+const MAX_TREE: f32 = 700.0;
 const GAP: f32 = 8.0;
 
 impl App {
@@ -264,11 +267,34 @@ impl App {
         egui::Panel::bottom("status")
             .frame(egui::Frame::new().fill(colors::PANEL).inner_margin(6.0))
             .show(ui, |ui| self.status_bar(ui));
-        egui::Panel::left("tree")
-            .resizable(true)
-            .default_size(270.0)
+        // The tree is as wide as its longest shown name needs, never wider than the width the user
+        // dragged it to (the edge can be dragged to make it narrower or to allow it more).
+        let cap = self.app_prefs.tree_max.clamp(MIN_TREE, MAX_TREE);
+        let fit = if self.tree_fit > 0.0 { self.tree_fit.clamp(MIN_TREE, MAX_TREE) } else { cap };
+        let width = fit.min(cap);
+        self.tree_need = 0.0;
+        let tree = egui::Panel::left("tree")
+            .exact_size(width)
             .frame(egui::Frame::new().fill(colors::PANEL).inner_margin(8.0))
             .show(ui, |ui| self.tree_panel(ui, &mut acts));
+        if self.tree_need > 0.0 {
+            self.tree_fit = self.tree_need;
+        }
+        let edge = tree.response.rect;
+        let handle = egui::Rect::from_min_max(egui::pos2(edge.right() - 3.0, edge.top()), egui::pos2(edge.right() + 3.0, edge.bottom()));
+        let drag = ui.interact(handle, ui.make_persistent_id("tree_edge"), egui::Sense::drag());
+        if drag.hovered() || drag.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+        }
+        if drag.dragged()
+            && let Some(x) = drag.interact_pointer_pos()
+        {
+            self.app_prefs.tree_max = (x.x - edge.left()).clamp(MIN_TREE, MAX_TREE);
+        }
+        if drag.double_clicked() {
+            // Double-click the edge: back to fitting the names however long they are.
+            self.app_prefs.tree_max = MAX_TREE;
+        }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(colors::BG).inner_margin(10.0)).show(ui, |ui| {
             if let Some(e) = self.error.clone() {
                 ui.colored_label(colors::RED, e);
@@ -521,6 +547,26 @@ impl App {
     // ------------------------------------------------------------------ the tree
 
     fn tree_panel(&mut self, ui: &mut egui::Ui, acts: &mut Vec<Act>) {
+        let mut collapse = false;
+        self.tree_left = ui.max_rect().left();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            if ui.small_button("A−").on_hover_text("Smaller text (Cmd+−)").clicked() {
+                self.change_zoom(ui.ctx(), -1);
+            }
+            if ui.small_button("A+").on_hover_text("Bigger text (Cmd+=)").clicked() {
+                self.change_zoom(ui.ctx(), 1);
+            }
+            // Small enough for a narrow tree: the collapse button is an icon with a tooltip.
+            if ui
+                .small_button(format!("{}{}", icons::CHEVRON_UP, icons::FOLDER))
+                .on_hover_text("Collapse all: close every open folder in the tree (the open one stays shown)")
+                .clicked()
+            {
+                collapse = true;
+            }
+        });
+        ui.separator();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             if let Some(root) = self.prefs.root.clone() {
                 ui.horizontal(|ui| {
@@ -534,26 +580,42 @@ impl App {
                 self.tree_node(ui, icons::FOLDER, &name, &root, acts, true);
                 return;
             }
-            if !self.prefs.favs.is_empty() {
+            ui.horizontal(|ui| {
                 ui.label(RichText::new("Favourites").color(colors::MUTED));
-                for p in self.prefs.favs.clone() {
-                    let name =
-                        p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| browse::shown(&p));
-                    self.tree_node(ui, icons::STAR_FILLED, &name, &p, acts, false);
+                if let Some(cur) = self.listing.as_ref().map(|l| l.path.clone())
+                    && !self.prefs.favs.contains(&cur)
+                    && ui
+                        .small_button(icons::STAR)
+                        .on_hover_text("Add the open folder to the favourites (Cmd+D)")
+                        .clicked()
+                {
+                    acts.push(Act::Fav(cur));
                 }
-                ui.add_space(10.0);
+            });
+            if self.prefs.favs.is_empty() {
+                ui.label(
+                    RichText::new("None yet: open a folder and click ★, or right-click a folder → Add to favourites.")
+                        .color(colors::MUTED)
+                        .small(),
+                );
             }
+            for p in self.prefs.favs.clone() {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| browse::shown(&p));
+                self.tree_node(ui, icons::STAR_FILLED, &name, &p, acts, false);
+            }
+            ui.add_space(10.0);
             ui.label(RichText::new("Places").color(colors::MUTED));
             for (icon, name, path) in self.places.clone() {
                 self.tree_node(ui, icon, &name, &path, acts, false);
             }
-            ui.add_space(10.0);
-            ui.label(RichText::new("This PC").color(colors::MUTED));
-            for (icon, name, path) in self.drives.clone() {
-                self.tree_node(ui, icon, &name, &path, acts, false);
-            }
         });
         self.tree_reveal = None;
+        if collapse {
+            // Every row gets a fresh, closed state next frame; then the way to the open folder is opened again.
+            self.tree_gen = self.tree_gen.wrapping_add(1);
+            self.tree_reveal = self.listing.as_ref().map(|l| l.path.clone());
+            ui.ctx().request_repaint();
+        }
     }
 
     fn tree_node(
@@ -566,7 +628,9 @@ impl App {
         open_first: bool,
     ) {
         let current = self.listing.as_ref().is_some_and(|l| l.path == path);
-        let id = Id::unique(("tree", path));
+        // The same folder can be in the tree more than once (Pictures under Places, under the home folder and
+        // under the disk): each row needs its own id, so the id comes from where the row is, not only the path.
+        let id = ui.make_persistent_id(("tree", path, self.tree_gen));
         let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open_first);
         // Open the tree down to the shown folder (once, after navigating).
         if self.tree_reveal.as_ref().is_some_and(|r| r != path && r.starts_with(path)) {
@@ -594,7 +658,21 @@ impl App {
                 }
             });
         let r = header.inner;
-        if r.clicked() {
+        {
+            // What this row needs to show its whole name: from the panel's edge to the end of the text,
+            // plus the button padding, the panel margin and the scroll bar.
+            let font = egui::TextStyle::Button.resolve(ui.style());
+            let text = ui.painter().layout_no_wrap(format!("{icon}  {name}"), font, colors::TEXT).size().x;
+            let pad = ui.spacing().button_padding.x * 2.0 + 8.0 + ui.spacing().scroll.bar_width + 6.0;
+            let need = r.rect.left() - self.tree_left + text + pad;
+            self.tree_need = self.tree_need.max(need);
+        }
+        if r.double_clicked() {
+            // Double-click a folder name: open or close it in the tree.
+            let mut s = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, open_first);
+            s.toggle(ui);
+            s.store(ui.ctx());
+        } else if r.clicked() {
             acts.push(Act::Navigate(path.to_path_buf()));
         }
         let fav = self.prefs.favs.iter().position(|f| f == path);
@@ -1331,6 +1409,28 @@ impl App {
 
     fn act(&mut self, a: Act, ctx: &egui::Context) {
         let say = |app: &mut App, m: String| app.note = Some((m, Instant::now()));
+        // The Photos library is view only: say so at once instead of asking first and refusing later.
+        let in_library = self.listing.as_ref().is_some_and(|l| fv_app::fileops::in_photos_library(&l.path));
+        let changes = matches!(
+            a,
+            Act::Delete(_)
+                | Act::Rename
+                | Act::NewFolder
+                | Act::Paste
+                | Act::Rate(_)
+                | Act::Clip(Mode::Move)
+                | Act::Batch(_)
+                | Act::Create(_)
+        );
+        if in_library && changes {
+            say(
+                self,
+                "The Photos library is view only: FancyViewer never changes it. Copy pictures to another folder \
+                 (Cmd+C, then Cmd+V there) to work with them."
+                    .into(),
+            );
+            return;
+        }
         match a {
             Act::Tool(t, p) => self.folder_tool(t, p, ctx),
             Act::Open(i) => self.open_entry(i),

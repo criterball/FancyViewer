@@ -13,6 +13,7 @@ path = "src/main.rs"
 # egui / eframe from the storytold fork, the same commit craft-libs 77c7c62 builds on, so craft-ui widgets
 # can be added later without a second egui. wgpu renderer; no persistence (nothing written to AppData).
 eframe = { git = "https://github.com/storytold/egui.git", rev = "8a3c5ecb29ab8679d57035f2cb51d7ec8a5c080f", default-features = false, features = ["wgpu", "default_fonts", "accesskit"] }
+winit = "0.30"
 egui = { git = "https://github.com/storytold/egui.git", rev = "8a3c5ecb29ab8679d57035f2cb51d7ec8a5c080f" }
 blake3 = "1.8.7"
 serde = { version = "1.0.229", features = ["derive"] }
@@ -29,6 +30,7 @@ fv-app = { path = "../../crates/fv-app" }
 fv-meta = { path = "../../crates/fv-meta" }
 fv-model = { path = "../../crates/fv-model" }
 fv-thumb = { path = "../../crates/fv-thumb" }
+fv-image = { path = "../../crates/fv-image" }
 
 [lints]
 workspace = true

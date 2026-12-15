@@ -5,7 +5,7 @@
 //! Both streams start at a time (for seeking): the picture decoder starts at the key frame before it and
 //! drops what comes earlier; the sound decoder starts at the packet that holds it and trims the rest.
 
-use craft_media::isobmff::{self, TrackKind};
+use crate::demux::{Kind, Media};
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,13 +31,17 @@ pub fn info(path: &Path) -> Result<VideoInfo, Error> {
 
 fn info_rust(path: &Path) -> Result<VideoInfo, Error> {
     let file = std::fs::File::open(path).map_err(|x| err("cannot open", x))?;
-    let mp4 = isobmff::open(&file).map_err(|x| err("not a readable MP4/MOV", x))?;
-    let ti = mp4.track_of_kind(TrackKind::Video).ok_or_else(|| Error("no video in this file".into()))?;
-    let t = &mp4.tracks[ti];
-    let turned = matches!(t.display_rotation(), Some(1 | 3));
-    let (w, h) = if turned { (t.height, t.width) } else { (t.width, t.height) };
-    let duration = t.duration as f64 / f64::from(t.timescale.max(1));
-    Ok(VideoInfo { width: w, height: h, duration, has_audio: mp4.track_of_kind(TrackKind::Audio).is_some() })
+    let m = Media::open(&file)?;
+    let t = m.video.as_ref().ok_or_else(|| Error("no video in this file".into()))?;
+    let (mut w, mut h) = (t.width, t.height);
+    if w == 0 || h == 0 {
+        // MPEG streams keep the size inside the picture data: decode the first picture for it.
+        let img = crate::poster(path, u32::MAX)?;
+        (w, h) = img.dimensions();
+    } else if matches!(t.rotation, Some(1 | 3)) {
+        (w, h) = (h, w);
+    }
+    Ok(VideoInfo { width: w, height: h, duration: t.duration, has_audio: m.audio.is_some() })
 }
 
 /// One decoded picture, ready to show: RGBA, upright, at most the requested size.
@@ -124,31 +128,26 @@ fn pictures_rust(path: &Path, from: f64, max_side: u32) -> Stream<Frame> {
     let path: PathBuf = path.to_path_buf();
     spawn(4, move |tx, stop| {
         let Ok(file) = std::fs::File::open(&path) else { return };
-        let Ok(mp4) = isobmff::open(&file) else { return };
-        let Some(ti) = mp4.track_of_kind(TrackKind::Video) else { return };
-        let track = &mp4.tracks[ti];
-        let ts = f64::from(track.timescale.max(1));
-        let rotation = track.display_rotation();
-        let at = track.sample_at_presentation_time((from * ts) as i64).unwrap_or(0);
-        let start = track.sync_sample_before(at);
+        let Ok(media) = Media::open(&file) else { return };
+        let Some(track) = media.video.as_ref() else { return };
+        let start = track.key_before(track.packet_at(from));
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8);
-        let Ok(mut dec) = craft_video::TrackDecoder::with_threads(&track.codec_params(), threads) else { return };
-        let secs = |pts: Option<i64>| pts.map_or(0.0, |p| ((p - track.edit_offset) as f64 / ts).max(0.0));
+        let Ok(mut dec) = craft_video::TrackDecoder::with_threads(&track.params, threads) else { return };
         let send = |f: VideoFrame| -> bool {
-            let t = secs(f.pts);
+            let t = f.pts.map_or(0.0, |p| track.secs(p));
             if t + 0.001 < from {
                 return true; // before the seek point: decoded, not shown
             }
-            match to_rgba(&f, max_side, rotation) {
+            match to_rgba(&f, max_side, track.rotation) {
                 Some((w, h, rgba)) => tx.send(Frame { time: t, width: w, height: h, rgba }).is_ok(),
                 None => true,
             }
         };
-        for (i, s) in track.samples.iter().enumerate().skip(start) {
+        for (i, s) in track.packets.iter().enumerate().skip(start) {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            let Ok(packet) = mp4.read_sample(&file, ti, i) else { continue };
+            let Ok(packet) = media.read(&file, Kind::Video, i) else { continue };
             for f in dec.decode(&packet, s.pts).unwrap_or_default() {
                 if !send(f) {
                     return;
@@ -175,44 +174,40 @@ pub fn sound(path: &Path, from: f64) -> Option<Stream<Sound>> {
 
 fn sound_rust(path: &Path, from: f64) -> Option<Stream<Sound>> {
     let path: PathBuf = path.to_path_buf();
+    let first_packets = |media: &Media, file: &std::fs::File| -> Vec<Vec<u8>> {
+        let n = media.audio.as_ref().map_or(0, |t| t.packets.len());
+        (0..n.min(craft_audio::LOOKAHEAD_PACKETS)).filter_map(|i| media.read(file, Kind::Audio, i).ok()).collect()
+    };
     // Check first that there is a sound track we can decode, so the caller knows whether to use a clock.
     {
         let file = std::fs::File::open(&path).ok()?;
-        let mp4 = isobmff::open(&file).ok()?;
-        let ai = mp4.track_of_kind(TrackKind::Audio)?;
-        let t = &mp4.tracks[ai];
-        let first: Vec<Vec<u8>> = (0..t.samples.len().min(craft_audio::LOOKAHEAD_PACKETS))
-            .filter_map(|i| mp4.read_sample(&file, ai, i).ok())
-            .collect();
+        let media = Media::open(&file).ok()?;
+        let t = media.audio.as_ref()?;
+        let first = first_packets(&media, &file);
         let refs: Vec<&[u8]> = first.iter().map(Vec::as_slice).collect();
-        craft_audio::TrackDecoder::new(&t.codec_params(), &refs).ok()?;
+        craft_audio::TrackDecoder::new(&t.params, &refs).ok()?;
     }
     Some(spawn(16, move |tx, stop| {
         let Ok(file) = std::fs::File::open(&path) else { return };
-        let Ok(mp4) = isobmff::open(&file) else { return };
-        let Some(ai) = mp4.track_of_kind(TrackKind::Audio) else { return };
-        let track = &mp4.tracks[ai];
-        let ts = f64::from(track.timescale.max(1));
-        let first: Vec<Vec<u8>> = (0..track.samples.len().min(craft_audio::LOOKAHEAD_PACKETS))
-            .filter_map(|i| mp4.read_sample(&file, ai, i).ok())
-            .collect();
+        let Ok(media) = Media::open(&file) else { return };
+        let Some(track) = media.audio.as_ref() else { return };
+        let first = first_packets(&media, &file);
         let refs: Vec<&[u8]> = first.iter().map(Vec::as_slice).collect();
-        let Ok(mut dec) = craft_audio::TrackDecoder::new(&track.codec_params(), &refs) else { return };
+        let Ok(mut dec) = craft_audio::TrackDecoder::new(&track.params, &refs) else { return };
         // Start a little early (decoders need a packet or two to settle), then trim to `from`.
-        let at = track.sample_at_presentation_time((from * ts) as i64).unwrap_or(0);
-        let start = at.saturating_sub(dec.preroll().max(2));
-        for i in start..track.samples.len() {
+        let start = track.packet_at(from).saturating_sub(dec.preroll().max(2));
+        for i in start..track.packets.len() {
             if stop.load(Ordering::Relaxed) {
                 return;
             }
-            let Ok(packet) = mp4.read_sample(&file, ai, i) else { continue };
+            let Ok(packet) = media.read(&file, Kind::Audio, i) else { continue };
             let Ok(buf) = dec.decode(&packet) else { continue };
             let rate = buf.sample_rate.max(1);
             let n = buf.channels.first().map_or(0, Vec::len);
             if n == 0 {
                 continue;
             }
-            let t = ((track.samples[i].pts - track.edit_offset) as f64 / ts).max(0.0);
+            let t = track.secs(track.packets[i].pts);
             // Skip what lies before the seek point.
             let skip = if t < from { (((from - t) * f64::from(rate)) as usize).min(n) } else { 0 };
             if skip >= n {

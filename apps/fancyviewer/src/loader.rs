@@ -152,5 +152,12 @@ fn to_picture(img: image::DynamicImage, original: Option<(u32, u32)>) -> Picture
 
 /// Size of the original from its header only (no decode).
 pub fn image_size(p: &Path) -> Option<(u32, u32)> {
-    image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.into_dimensions().ok()
+    if let Ok(s) = image::ImageReader::open(p).ok()?.with_guessed_format().ok()?.into_dimensions() {
+        return Some(s);
+    }
+    // Other formats: the codec library reads the size from the first part of the file.
+    use std::io::Read;
+    let mut head = Vec::new();
+    std::fs::File::open(p).ok()?.take(1 << 20).read_to_end(&mut head).ok()?;
+    fv_image::view::probe_size(&head)
 }

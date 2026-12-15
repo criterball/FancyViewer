@@ -16,6 +16,12 @@ pub struct Histo {
 }
 
 impl Histo {
+    /// The same from RGB pixels (the editor's preview).
+    pub fn of_rgb(rgb: &[u8]) -> Self {
+        let rgba: Vec<u8> = rgb.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+        Self::of_rgba(&rgba)
+    }
+
     pub fn of_rgba(rgba: &[u8]) -> Self {
         let mut h = Histo { r: [0; 256], g: [0; 256], b: [0; 256], l: [0; 256], dark: 0.0, light: 0.0 };
         let (mut dark, mut light, mut n) = (0u32, 0u32, 0u32);

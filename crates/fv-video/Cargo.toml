@@ -7,10 +7,10 @@ description = "A poster frame for MP4/MOV videos in pure Rust (photocraft's craf
 
 [dependencies]
 # photocraft / craft-libs, pinned to the same reviewed commit as fv-image (docs/THIRD_PARTY_POLICY.md).
-craft-media = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", default-features = false, features = ["isobmff"] }
-craft-video = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", features = ["h264-decode", "hevc-decode", "vp9-decode", "av1-decode"] }
+craft-media = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", default-features = false, features = ["isobmff", "matroska", "avi", "mpegts"] }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", features = ["h264-decode", "hevc-decode", "vp9-decode", "av1-decode", "vp8-decode", "mpeg2-decode", "mjpeg", "prores", "dnx"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", default-features = false, features = ["aac-decode", "alac-decode", "opus-decode", "ac3-decode", "mp3-decode"] }
+craft-audio = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", default-features = false, features = ["aac-decode", "alac-decode", "opus-decode", "ac3-decode", "mp3-decode", "mpa-decode", "vorbis-decode", "flac-decode"] }
 rayon = "1.12.0"
 
 [target.'cfg(windows)'.dependencies]
@@ -20,3 +20,7 @@ windows = { version = "0.62", features = ["Win32_Media_MediaFoundation", "Win32_
 [lints]
 workspace = true
 
+
+[dev-dependencies]
+# Only for the `clips` example, which writes test videos.
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", features = ["h264-encode"] }

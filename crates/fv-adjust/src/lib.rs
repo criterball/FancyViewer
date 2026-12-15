@@ -81,6 +81,10 @@ pub struct Adjust {
     pub curve_lights: f64,
     pub curve_highlights: f64,
     pub points: Vec<[f64; 2]>,
+    /// Curves for one colour channel each (red, green, blue), applied after the curve above.
+    pub points_r: Vec<[f64; 2]>,
+    pub points_g: Vec<[f64; 2]>,
+    pub points_b: Vec<[f64; 2]>,
     // Colour balance: [cyan-red, magenta-green, yellow-blue] per tonal range, -100..100.
     pub balance_shadows: [f64; 3],
     pub balance_midtones: [f64; 3],
@@ -123,6 +127,9 @@ impl Default for Adjust {
             curve_lights: 0.0,
             curve_highlights: 0.0,
             points: vec![],
+            points_r: vec![],
+            points_g: vec![],
+            points_b: vec![],
             balance_shadows: [0.0; 3],
             balance_midtones: [0.0; 3],
             balance_highlights: [0.0; 3],
@@ -142,12 +149,15 @@ impl Adjust {
     pub fn is_neutral(&self) -> bool {
         let d = Adjust::default();
         // Point curves that are the identity count as no curve.
-        let points_neutral = self.points.is_empty() || MonotoneCurve::new(&self.pairs()).is_identity();
-        Adjust { points: vec![], ..self.clone() } == Adjust { points: vec![], ..d } && points_neutral
+        let neutral = |p: &[[f64; 2]]| p.is_empty() || MonotoneCurve::new(&pairs_of(p)).is_identity();
+        let no_curves =
+            |a: &Adjust| Adjust { points: vec![], points_r: vec![], points_g: vec![], points_b: vec![], ..a.clone() };
+        no_curves(self) == no_curves(&d)
+            && [&self.points, &self.points_r, &self.points_g, &self.points_b].iter().all(|p| neutral(p))
     }
 
     fn pairs(&self) -> Vec<(f64, f64)> {
-        self.points.iter().map(|p| (p[0].clamp(0.0, 1.0), p[1].clamp(0.0, 1.0))).collect()
+        pairs_of(&self.points)
     }
 
     /// Every number clamped to its slider range (settings from the UI are not trusted).
@@ -181,7 +191,9 @@ impl Adjust {
         a.gamma = if a.gamma.is_finite() { a.gamma.clamp(0.1, 9.99) } else { 1.0 };
         a.out_black = c(a.out_black, 0.0, 1.0);
         a.out_white = c(a.out_white, 0.0, 1.0);
-        a.points.truncate(16);
+        for p in [&mut a.points, &mut a.points_r, &mut a.points_g, &mut a.points_b] {
+            p.truncate(16);
+        }
         (a.balance_shadows, a.balance_midtones, a.balance_highlights) =
             (b(a.balance_shadows), b(a.balance_midtones), b(a.balance_highlights));
         a.sharpen_amount = c(a.sharpen_amount, 0.0, 150.0);
@@ -244,6 +256,16 @@ pub fn controls() -> Vec<Control> {
         spec("nrColor", "detail.nrColor", "Colour noise", "Detail", (0.0, 100.0, 0.0, 1.0)),
         spec("blur", "", "Soft blur", "Detail", (0.0, 100.0, 0.0, 1.0)),
     ]
+}
+
+fn pairs_of(points: &[[f64; 2]]) -> Vec<(f64, f64)> {
+    points.iter().map(|p| (p[0].clamp(0.0, 1.0), p[1].clamp(0.0, 1.0))).collect()
+}
+
+/// A point curve (0..1 pairs) at each of `xs`, for drawing it: the same curve the picture gets.
+pub fn eval_points(points: &[[f64; 2]], xs: &[f64]) -> Vec<f64> {
+    let c = MonotoneCurve::new(&pairs_of(points));
+    xs.iter().map(|&x| c.eval(x).clamp(0.0, 1.0)).collect()
 }
 
 #[inline]
@@ -466,7 +488,9 @@ fn process(px: &mut Px, a: &Adjust) {
     let levels = a.in_black != 0.0 || a.in_white != 1.0 || a.gamma != 1.0 || a.out_black != 0.0 || a.out_white != 1.0;
     let region = a.curve_shadows != 0.0 || a.curve_darks != 0.0 || a.curve_lights != 0.0 || a.curve_highlights != 0.0;
     let point = (!a.points.is_empty()).then(|| MonotoneCurve::new(&a.pairs())).filter(|c| !c.is_identity());
-    if levels || region || point.is_some() {
+    let chan: [Option<MonotoneCurve>; 3] = [&a.points_r, &a.points_g, &a.points_b]
+        .map(|p| (!p.is_empty()).then(|| MonotoneCurve::new(&pairs_of(p))).filter(|c| !c.is_identity()));
+    if levels || region || point.is_some() || chan.iter().any(Option::is_some) {
         let pc = region.then(|| {
             let tc = craft_develop_model::ToneCurve {
                 shadows: a.curve_shadows,
@@ -478,7 +502,7 @@ fn process(px: &mut Px, a: &Adjust) {
             ParametricCurve::new(&tc)
         });
         let (ib, iw, g, ob, ow) = (a.in_black, a.in_white, a.gamma, a.out_black, a.out_white);
-        let lut = Lut1::from_fn(4096, |x| {
+        let master = |x: f32| {
             let mut v = f64::from(x);
             if levels {
                 let t = ((v - ib) / (iw - ib)).clamp(0.0, 1.0).powf(1.0 / g);
@@ -490,9 +514,18 @@ fn process(px: &mut Px, a: &Adjust) {
             if let Some(c) = &point {
                 v = c.eval(v);
             }
-            v.clamp(0.0, 1.0) as f32
+            v.clamp(0.0, 1.0)
+        };
+        // One table per channel: the shared steps, then that channel's own curve.
+        let luts: [Lut1; 3] = std::array::from_fn(|ch| {
+            Lut1::from_fn(4096, |x| {
+                let v = master(x);
+                chan[ch].as_ref().map_or(v, |c| c.eval(v)).clamp(0.0, 1.0) as f32
+            })
         });
-        px.p.par_iter_mut().for_each(|p| *p = p.map(|c| dec(lut.eval(enc(c).min(1.0)))));
+        px.p.par_iter_mut().for_each(|p| {
+            *p = [0, 1, 2].map(|ch| dec(luts[ch].eval(enc(p[ch]).min(1.0))));
+        });
     }
 
     // 7. Colour balance (shadows / midtones / highlights), luminosity kept.
@@ -711,6 +744,19 @@ mod tests {
         let out = render(&p, &Adjust::default()).unwrap();
         assert_eq!(out.data(), p.data());
         assert!(Adjust { points: vec![[0.0, 0.0], [1.0, 1.0]], ..Default::default() }.is_neutral());
+    }
+
+    #[test]
+    fn a_red_curve_changes_only_red() {
+        let p = photo();
+        let base = mean(&p);
+        let up = vec![[0.0, 0.0], [0.5, 0.75], [1.0, 1.0]];
+        let out = mean(&render(&p, &Adjust { points_r: up.clone(), ..Default::default() }).unwrap());
+        assert!(out[0] > base[0] + 0.05, "red brighter: {out:?} vs {base:?}");
+        assert!((out[1] - base[1]).abs() < 1e-3 && (out[2] - base[2]).abs() < 1e-3, "green and blue kept");
+        assert!(!Adjust { points_b: up, ..Default::default() }.is_neutral());
+        assert!(Adjust { points_g: vec![[0.0, 0.0], [1.0, 1.0]], ..Default::default() }.is_neutral());
+        assert_eq!(eval_points(&[], &[0.25]), vec![0.25], "no points: the straight line");
     }
 
     #[test]

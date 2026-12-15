@@ -24,6 +24,12 @@ pub enum Format {
     Avif,
     /// Canon CR3 (ISO-BMFF based RAW).
     Cr3,
+    /// Photoshop PSD / PSB.
+    Psd,
+    /// SVG drawing (also gzip-compressed SVGZ).
+    Svg,
+    /// Any other still picture the codec library reads (JPEG XL, JPEG 2000, TGA, EXR, DICOM …).
+    Picture,
     Mp4,
     Mov,
     ThreeGp,
@@ -50,6 +56,9 @@ impl Format {
             Heif => "heif",
             Avif => "avif",
             Cr3 => "cr3",
+            Psd => "psd",
+            Svg => "svg",
+            Picture => "picture",
             Mp4 => "mp4",
             Mov => "mov",
             ThreeGp => "3gp",
@@ -67,7 +76,7 @@ impl Format {
     /// Inverse of [`Format::name`].
     pub fn from_name(n: &str) -> Format {
         use Format::*;
-        [Jpeg, Png, Gif, Bmp, Webp, Tiff, Heif, Avif, Cr3, Mp4, Mov, ThreeGp, Avi, Mkv, Wmv, MpegPs, MpegTs, Xmp, Json]
+        [Jpeg, Png, Gif, Bmp, Webp, Tiff, Heif, Avif, Cr3, Psd, Svg, Picture, Mp4, Mov, ThreeGp, Avi, Mkv, Wmv, MpegPs, MpegTs, Xmp, Json]
             .into_iter()
             .find(|f| f.name() == n)
             .unwrap_or(Unknown)
@@ -76,7 +85,7 @@ impl Format {
     pub fn kind(self) -> MediaKind {
         use Format::*;
         match self {
-            Jpeg | Png | Gif | Bmp | Webp | Tiff | Heif | Avif | Cr3 => MediaKind::Image,
+            Jpeg | Png | Gif | Bmp | Webp | Tiff | Heif | Avif | Cr3 | Psd | Svg | Picture => MediaKind::Image,
             Mp4 | Mov | ThreeGp | Avi | Mkv | Wmv | MpegPs | MpegTs => MediaKind::Video,
             Xmp | Json => MediaKind::Sidecar,
             Unknown => MediaKind::Unknown,
@@ -151,7 +160,20 @@ pub fn sniff(head: &[u8], ext: &str) -> Format {
     if at(4, b"moov") || at(4, b"mdat") || at(4, b"wide") || at(4, b"free") {
         return Format::Mov;
     }
+    if at(0, b"8BPS") {
+        return Format::Psd;
+    }
     let text = trim_bom(h);
+    if matches!(ext, "svg" | "svgz") && (text.starts_with(b"<") || at(0, &[0x1F, 0x8B])) {
+        return Format::Svg;
+    }
+    // Everything else the codec library recognises. TGA has no signature, so a file is only taken
+    // for one when it is named like one.
+    match craft_image_codecs::detect(h) {
+        Some(craft_image_codecs::Format::Tga) if !matches!(ext, "tga" | "icb" | "vda" | "vst") => {}
+        Some(_) => return Format::Picture,
+        None => {}
+    }
     match ext {
         "xmp" if text.starts_with(b"<") => Format::Xmp,
         "json" if text.starts_with(b"{") => Format::Json,
@@ -216,6 +238,9 @@ fn ext_matches(format: Format, ext: &str) -> bool {
         Heif => &["heic", "heif", "hif"],
         Avif => &["avif"],
         Cr3 => &["cr3"],
+        Psd => &["psd", "psb"],
+        Svg => &["svg", "svgz"],
+        Picture => return true,
         Mp4 => &["mp4", "m4v", "mov", "insv", "lrv"],
         Mov => &["mov", "qt", "mp4"],
         ThreeGp => &["3gp", "3g2"],
@@ -457,6 +482,12 @@ mod tests {
         assert_eq!(sniff(b"{\"title\":1}", "json"), Format::Json);
         assert_eq!(sniff(b"{\"title\":1}", "jpg"), Format::Unknown);
         assert_eq!(sniff(b"", "jpg"), Format::Unknown);
+        assert_eq!(sniff(b"8BPS\0\x01", "psd"), Format::Psd);
+        assert_eq!(sniff(b"<?xml version=\"1.0\"?><svg", "svg"), Format::Svg);
+        assert_eq!(sniff(b"<html>", "txt"), Format::Unknown, "text is only a drawing when named like one");
+        assert_eq!(sniff(b"qoif\0\0\0\x10\0\0\0\x10\x03\0", "qoi"), Format::Picture);
+        assert_eq!(sniff(b"\0\0\0\x0cJXL \r\n\x87\n", "jxl"), Format::Picture);
+        assert_eq!(Format::Picture.kind(), MediaKind::Image);
     }
 
     #[test]

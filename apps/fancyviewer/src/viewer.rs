@@ -54,6 +54,7 @@ enum After {
     Close,
 }
 
+#[derive(Clone)]
 enum Cmd {
     Nav(Nav),
     Zoom(f32),
@@ -98,6 +99,9 @@ pub struct Viewer {
     show_hist: bool,
     /// Stars being written into this photo (path, stars, the answer).
     rate_job: Option<RateJob>,
+    /// Height of the left menu's contents when last drawn (0 = not measured yet), and of an open tool's form.
+    left_h: f32,
+    tool_h: f32,
     /// ↑ / ↓ asked for the previous / next folder; the app carries it out (it owns the folder listing).
     pub folder_step: Option<isize>,
 }
@@ -140,6 +144,8 @@ impl Viewer {
             printdlg: None,
             show_hist: false,
             rate_job: None,
+            left_h: 0.0,
+            tool_h: 0.0,
             folder_step: None,
         }
     }
@@ -204,6 +210,7 @@ impl Viewer {
     fn close(&self, ctx: &egui::Context, app: &mut App) -> bool {
         app.editor.close();
         app.player = None;
+        app.anim = None;
         if !self.was_fullscreen && std::env::var_os("FANCYVIEWER_DRIVE").is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }
@@ -219,12 +226,15 @@ impl Viewer {
     }
 
     /// Where each fly-out sits when fully open.
-    fn panel_rect(s: Side, screen: Rect, wide_left: bool) -> Rect {
+    fn panel_rect(&self, s: Side, screen: Rect, wide_left: bool) -> Rect {
         match s {
             Side::Top => Rect::from_min_size(screen.min, vec2(screen.width(), 156.0)),
             Side::Bottom => Rect::from_min_size(pos2(screen.min.x, screen.max.y - 62.0), vec2(screen.width(), 62.0)),
             Side::Left => {
-                let h = (screen.height() * 0.96).min(880.0);
+                let max = (screen.height() * 0.96).min(880.0);
+                // The menu is as tall as its contents (measured when it was last drawn); tool forms get the room.
+                let want = if wide_left { self.tool_h } else { self.left_h };
+                let h = if want > 0.0 { (want + 20.0).min(max) } else { max };
                 let w = if wide_left { 360.0 } else { 290.0 };
                 Rect::from_min_size(pos2(screen.min.x, screen.center().y - h / 2.0), vec2(w, h))
             }
@@ -309,7 +319,7 @@ impl Viewer {
         let over_panel = pointer.is_some_and(|p| {
             [Side::Top, Side::Left, Side::Right, Side::Bottom]
                 .into_iter()
-                .any(|s| self.is_open(s) && Self::panel_rect(s, screen, wide_left).contains(p))
+                .any(|s| self.is_open(s) && self.panel_rect(s, screen, wide_left).contains(p))
         });
         let Some(entry) = app.listing.as_ref().and_then(|l| l.entries.get(self.index)).cloned() else {
             return self.close(&ctx, app);
@@ -317,6 +327,7 @@ impl Viewer {
 
         // ---------- keys and wheel ----------
         let is_video = entry.kind == Kind::Video;
+        let moving = app.anim.as_ref().is_some_and(|a| a.path == entry.path && a.moving());
         let mut play_toggle = false;
         let typing = ctx.text_edit_focused();
         let mut nav = None;
@@ -353,7 +364,7 @@ impl Viewer {
             let (shift, ctrl) = (i.modifiers.shift, i.modifiers.command);
             enter = i.key_pressed(Enter);
             if !tool_open {
-                if i.key_pressed(Space) && is_video {
+                if i.key_pressed(Space) && (is_video || moving) {
                     play_toggle = true;
                 } else if i.key_pressed(PageDown) || i.key_pressed(Space) {
                     nav = Some(Nav::By(1));
@@ -527,12 +538,31 @@ impl Viewer {
         } else {
             app.player = None;
         }
+        // An animated GIF / WebP plays (the still first picture shows until its frames are ready).
+        if !is_video && !editing && crate::anim::Anim::may_move(&entry.ext) {
+            if app.anim.as_ref().is_none_or(|a| a.path != entry.path) {
+                app.anim = Some(crate::anim::Anim::open(&entry.path, &ctx));
+            }
+            if play_toggle && let Some(a) = &mut app.anim {
+                a.toggle();
+                self.say(if a.paused() { "Paused (Space plays on)" } else { "Playing" });
+            }
+        } else {
+            app.anim = None;
+        }
+        let anim_tex = app.anim.as_mut().and_then(|a| a.frame(&ctx));
         let video_tex = app.player.as_ref().and_then(|p| p.tex.clone());
         let (tex, original, failed, sharp) = if let Some(t) = video_tex {
             let o = app.player.as_ref().and_then(|p| p.info.as_ref()).map(|i| (i.width, i.height));
             (Some(t), o, None, true)
         } else if let Some(t) = edit_tex {
             let o = app.editor.state.as_ref().map(|s| (s.out_width, s.out_height));
+            (Some(t), o, None, true)
+        } else if let Some(t) = anim_tex {
+            let o = match app.textures.get(&full_key) {
+                Some(Tex::Ready(_, o)) => *o,
+                _ => None,
+            };
             (Some(t), o, None, true)
         } else {
             match (app.textures.get(&full_key), app.textures.get(&preview_key)) {
@@ -547,7 +577,7 @@ impl Viewer {
         // While a tool is open its form sits on the left: the picture fits in the space beside it.
         let area = if tool_open {
             Rect::from_min_max(
-                pos2(screen.min.x + Self::panel_rect(Side::Left, screen, true).width() + 8.0, screen.min.y),
+                pos2(screen.min.x + self.panel_rect(Side::Left, screen, true).width() + 8.0, screen.min.y),
                 screen.max,
             )
         } else {
@@ -564,15 +594,22 @@ impl Viewer {
             // Real pixels per texture pixel (the texture can be a smaller preview).
             let px = original.map_or(1.0, |(w, _)| w as f32 / size.x).max(1e-3);
             real_scale = px / ppp;
-            let fit_scale = (area.width() / size.x).min(area.height() / size.y).min(real_scale);
+            use crate::settingscr::ViewSize;
+            let pref = app.app_prefs.view_size;
+            let whole = (area.width() / size.x).min(area.height() / size.y);
+            // "Fit" never enlarges unless the setting says fill the screen.
+            let fit_scale = if pref == ViewSize::Fill { whole } else { whole.min(real_scale) };
+            // How a picture opens (no zoom chosen yet).
+            let start_scale = if pref == ViewSize::Real { real_scale } else { fit_scale };
             fit_scale_now = fit_scale;
             if matches!(app.editor.tool, Tool::Crop(_) | Tool::Straighten { .. } | Tool::Retouch(_)) {
                 self.scale = None;
                 self.pan = Vec2::ZERO;
             }
-            let mut scale = self.scale.unwrap_or(fit_scale);
+            let mut scale = self.scale.unwrap_or(start_scale);
             if fit {
-                self.scale = None;
+                // With "real size" as the start, fitting must be remembered as a chosen zoom.
+                self.scale = (pref == ViewSize::Real).then_some(fit_scale);
                 self.pan = Vec2::ZERO;
                 scale = fit_scale;
             }
@@ -606,8 +643,10 @@ impl Viewer {
                 self.scale = Some(new);
             }
             let cropping = matches!(app.editor.tool, Tool::Crop(_) | Tool::Retouch(_));
-            // Fitted: holding the left button shows the magnifier instead of moving the photo.
-            let magnifier = self.scale.is_none() && !tool_open && !is_video && !over_panel;
+            // Fitted: holding the left button shows the magnifier instead of moving the photo. A picture that
+            // opened at real size (setting) is not fitted: dragging moves it.
+            let fitted = self.scale.is_none() && pref != ViewSize::Real;
+            let magnifier = fitted && !tool_open && !is_video && !over_panel;
             if resp.dragged() && !over_panel && !cropping && !magnifier {
                 self.pan += resp.drag_delta();
                 self.scale.get_or_insert(scale);
@@ -681,7 +720,7 @@ impl Viewer {
             };
             match (at_edge, self.edge) {
                 (Some(s), _) if !dragging => self.edge = Some(s),
-                (None, Some(s)) if !Self::panel_rect(s, screen, wide_left).contains(p) => self.edge = None,
+                (None, Some(s)) if !self.panel_rect(s, screen, wide_left).contains(p) => self.edge = None,
                 _ => {}
             }
         }
@@ -691,7 +730,7 @@ impl Viewer {
             if t <= 0.0 {
                 continue;
             }
-            let full = Self::panel_rect(side, screen, wide_left);
+            let full = self.panel_rect(side, screen, wide_left);
             let hide = 1.0 - t;
             let r = match side {
                 Side::Top => full.translate(vec2(0.0, -full.height() * hide)),
@@ -713,7 +752,10 @@ impl Viewer {
                         ui.set_max_size(inner);
                         match side {
                             Side::Top => self.top_strip(ui, app, &list, &entry.name, (number, total), &mut cmd),
-                            Side::Left if tool_open => app.editor.tool_panel(ui),
+                            Side::Left if tool_open => {
+                                app.editor.tool_panel(ui);
+                                self.tool_h = app.editor.tool_h;
+                            }
                             Side::Left => self.left_menu(ui, app, &mut cmd),
                             Side::Right => self.info.ui(ui, &entry, original, (number, total)),
                             Side::Bottom => self.bottom_bar(ui, app, (number, total), &pct_text, &mut cmd),
@@ -798,6 +840,7 @@ impl Viewer {
                 Cmd::Print if entry.kind == Kind::Video => self.say("Videos cannot be printed; choose a photo."),
                 Cmd::Slideshow => {
                     app.player = None;
+                    app.anim = None;
                     app.start_slideshow(self.index);
                 }
                 Cmd::Histo => self.show_hist = !self.show_hist,
@@ -1256,7 +1299,7 @@ impl Viewer {
     fn left_menu(&mut self, ui: &mut egui::Ui, app: &App, cmd: &mut Vec<Cmd>) {
         let dirty = app.editor.dirty();
         let edits = app.editor.state.as_ref().is_some_and(|s| s.edits > 0);
-        egui::ScrollArea::vertical().id_salt("left").show(ui, |ui| {
+        let out = egui::ScrollArea::vertical().id_salt("left").show(ui, |ui| {
             let item = |ui: &mut egui::Ui, icon: &str, text: &str, key: &str, works: bool, tip: &str| -> bool {
                 let b = egui::Button::new(RichText::new(format!("{icon}   {text}")).size(15.0))
                     .shortcut_text(RichText::new(key).size(12.0).color(colors::MUTED))
@@ -1275,14 +1318,42 @@ impl Viewer {
                 ui.label(RichText::new(t.to_uppercase()).font(bold(12.0)).color(colors::MUTED));
             };
             head(ui, "Picture");
-            let picture: [(&str, &str, &str, Option<Cmd>); 12] = [
-                (icons::ROTATE_LEFT, "Rotate left", "L", Some(Cmd::Edit(Edit::RotateLeft))),
-                (icons::ROTATE_RIGHT, "Rotate right", "R", Some(Cmd::Edit(Edit::RotateRight))),
-                (icons::FLIP_H, "Flip left–right", "H", Some(Cmd::Edit(Edit::FlipHorizontal))),
-                (icons::FLIP_V, "Flip upside down", "V", Some(Cmd::Edit(Edit::FlipVertical))),
+            // Short rows of buttons: "Rotate: Left Right Straighten", "Flip: Vertically Horizontally".
+            let row = |ui: &mut egui::Ui, label: &str, buttons: &[(&str, &str, &str, Cmd)], cmd: &mut Vec<Cmd>| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.label(RichText::new(format!("{label}:")).size(15.0));
+                    for (_icon, text, tip, c) in buttons {
+                        let b = egui::Button::new(RichText::new(*text).size(14.0));
+                        if ui.add(b).on_hover_text(*tip).clicked() {
+                            cmd.push(c.clone());
+                        }
+                    }
+                });
+                ui.add_space(2.0);
+            };
+            row(
+                ui,
+                "Rotate",
+                &[
+                    (icons::ROTATE_LEFT, "Left", "Turn left (L)", Cmd::Edit(Edit::RotateLeft)),
+                    (icons::ROTATE_RIGHT, "Right", "Turn right (R)", Cmd::Edit(Edit::RotateRight)),
+                    (icons::STRAIGHTEN, "Straighten", "Straighten by any angle (T)", Cmd::Tool("straighten")),
+                ],
+                cmd,
+            );
+            row(
+                ui,
+                "Flip",
+                &[
+                    (icons::FLIP_V, "Vertically", "Flip upside down (V)", Cmd::Edit(Edit::FlipVertical)),
+                    (icons::FLIP_H, "Horizontally", "Flip left–right (H)", Cmd::Edit(Edit::FlipHorizontal)),
+                ],
+                cmd,
+            );
+            let picture: [(&str, &str, &str, Option<Cmd>); 7] = [
                 (icons::CROP, "Crop…", "X", Some(Cmd::Tool("crop"))),
                 (icons::RESIZE, "Resize…", "Cmd+R", Some(Cmd::Tool("resize"))),
-                (icons::STRAIGHTEN, "Straighten…", "T", Some(Cmd::Tool("straighten"))),
                 (icons::CROP, "Canvas size / border…", "", Some(Cmd::Tool("canvas"))),
                 (icons::DETAILS, "Print size (DPI)…", "", Some(Cmd::Tool("dpi"))),
                 (icons::ADJUST, "Colour and light…", "C", Some(Cmd::Tool("adjust"))),
@@ -1304,7 +1375,7 @@ impl Viewer {
             if item(ui, icons::UNDO, "Undo last change", "Cmd+Z", edits, "No change to undo.") {
                 cmd.push(Cmd::StepBack);
             }
-            if item(ui, icons::CLOSE, "Throw away changes", "", dirty, "No changes.") {
+            if item(ui, icons::CLOSE, "Cancel changes", "", dirty, "No changes.") {
                 cmd.push(Cmd::Reset);
             }
             head(ui, "File");
@@ -1317,13 +1388,8 @@ impl Viewer {
             if item(ui, icons::WALLPAPER, "Set as desktop wallpaper…", "", true, "") {
                 cmd.push(Cmd::Wallpaper);
             }
-            if item(ui, icons::INFO, "Information (EXIF)", "I", true, "") {
-                cmd.push(Cmd::Info);
-            }
-            if item(ui, icons::CLOSE, "Back to the browser", "Esc", true, "") {
-                cmd.push(Cmd::Close);
-            }
         });
+        self.left_h = out.content_size.y;
     }
 
     fn bottom_bar(

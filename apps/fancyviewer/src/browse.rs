@@ -27,8 +27,13 @@ impl Kind {
 /// From the extension only (fast). The thumbnail code later checks the real content.
 pub fn kind_of(ext: &str) -> Kind {
     match ext {
-        "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "gif" | "bmp" | "webp" | "tif" | "tiff" | "heic" | "heif" | "hif"
-        | "avif" => Kind::Image,
+        "jpg" | "jpeg" | "jpe" | "jfif" | "png" | "gif" | "bmp" | "dib" | "webp" | "tif" | "tiff" | "heic" | "heif"
+        | "hif" | "avif" => Kind::Image,
+        // Read by the codec library (fv-image) and the PSD / SVG readers.
+        "jxl" | "jp2" | "j2k" | "j2c" | "jpf" | "jpx" | "jpm" | "jls" | "tga" | "icb" | "vda" | "vst" | "ico" | "qoi"
+        | "pbm" | "pgm" | "ppm" | "pnm" | "pam" | "pfm" | "pcx" | "dds" | "iff" | "ilbm" | "lbm" | "xpm" | "exr"
+        | "hdr" | "dpx" | "cin" | "fits" | "fit" | "fts" | "dcm" | "dicom" | "ras" | "sun" | "sgi" | "rgb" | "rgba"
+        | "bw" | "psd" | "psb" | "svg" | "svgz" => Kind::Image,
         "cr2" | "cr3" | "crw" | "nef" | "nrw" | "dng" | "arw" | "srf" | "sr2" | "orf" | "pef" | "rw2" | "raf"
         | "3fr" | "erf" | "kdc" | "mrw" | "srw" | "x3f" | "rwl" | "iiq" => Kind::Raw,
         "mp4" | "m4v" | "mov" | "qt" | "3gp" | "3g2" | "avi" | "mkv" | "wmv" | "asf" | "mpg" | "mpeg" | "vob"
@@ -137,9 +142,87 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// The Photos app's library package (`… .photoslibrary`)?
+pub fn is_photos_library(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("photoslibrary"))
+}
+
+/// At most this many pictures are listed from a Photos library.
+const LIBRARY_MAX: usize = 200_000;
+
+/// A Photos library shown as one flat list of its original pictures and videos (from `originals/`), each
+/// named after the date it was taken ("2023-05-01 14:22:05.heic") instead of Photos' internal code.
+/// Only reads: nothing in the library is ever changed (see `fv_app::fileops::in_photos_library`).
+fn photos_library(lib: &Path) -> Result<Listing, String> {
+    let originals = lib.join("originals");
+    let mut files: Vec<(PathBuf, std::fs::Metadata)> = Vec::new();
+    let mut unreadable = 0usize;
+    let mut stack = vec![(originals.clone(), 0u8)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            if dir == originals {
+                return Err("macOS does not allow reading the Photos library. Allow FancyViewer in System Settings → \
+                            Privacy & Security → Full Disk Access, or export the pictures from Photos into a folder."
+                    .into());
+            }
+            unreadable += 1;
+            continue;
+        };
+        for de in rd.flatten() {
+            let Ok(m) = de.metadata() else {
+                unreadable += 1;
+                continue;
+            };
+            if m.is_dir() && depth < 3 {
+                stack.push((de.path(), depth + 1));
+            } else if m.is_file() && files.len() < LIBRARY_MAX {
+                files.push((de.path(), m));
+            }
+        }
+    }
+    // The date taken of each picture, read in parallel (our own EXIF reader: a few ms each).
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get()).min(8);
+    let chunk = files.len().div_ceil(workers).max(1);
+    let mut entries: Vec<Entry> = std::thread::scope(|s| {
+        let jobs: Vec<_> = files
+            .chunks(chunk)
+            .map(|part| s.spawn(move || part.iter().filter_map(library_entry).collect::<Vec<_>>()))
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
+    });
+    entries.sort_by(|a, b| natural_cmp(&a.name, &b.name));
+    Ok(Listing { path: lib.to_path_buf(), all: entries.clone(), entries, hidden_count: 0, unreadable })
+}
+
+fn library_entry((path, meta): &(PathBuf, std::fs::Metadata)) -> Option<Entry> {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let kind = kind_of(&ext);
+    if !kind.viewable() {
+        return None;
+    }
+    let modified =
+        meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() as i64);
+    let taken = matches!(kind, Kind::Image | Kind::Raw)
+        .then(|| fv_meta::exif_info(path, real_format(path)))
+        .flatten()
+        .and_then(|e| e.original.or(e.digitized));
+    let name = match taken {
+        Some(d) => {
+            let (h, mi, s) = d.time.unwrap_or((0, 0, 0));
+            format!("{:04}-{:02}-{:02} {h:02}:{mi:02}:{s:02}.{ext}", d.year, d.month.unwrap_or(1), d.day.unwrap_or(1))
+        }
+        // No date inside (screenshots, some videos): the file's own name.
+        None => path.file_name()?.to_string_lossy().into_owned(),
+    };
+    Some(Entry { name, path: path.clone(), kind, ext, size: meta.len(), modified })
+}
+
 /// Read one folder: folders first, then files, both in natural order.
 pub fn list(folder: &Path, show_hidden: bool) -> Result<Listing, String> {
     let folder = std::path::absolute(folder).map_err(|e| e.to_string())?;
+    if is_photos_library(&folder) {
+        return photos_library(&folder);
+    }
     let rd = std::fs::read_dir(&folder).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => "This folder does not exist (any more).".to_string(),
         std::io::ErrorKind::PermissionDenied => {
@@ -192,8 +275,11 @@ pub fn list(folder: &Path, show_hidden: bool) -> Result<Listing, String> {
     Ok(Listing { path: folder, all: entries.clone(), entries, hidden_count, unreadable })
 }
 
-/// Sub-folders only, for the folder tree.
+/// Sub-folders only, for the folder tree. A Photos library shows none: its inside belongs to Photos.
 pub fn subfolders(folder: &Path) -> Vec<(String, PathBuf)> {
+    if is_photos_library(folder) {
+        return Vec::new();
+    }
     let Ok(rd) = std::fs::read_dir(folder) else { return Vec::new() };
     let mut out: Vec<(String, PathBuf)> = rd
         .flatten()

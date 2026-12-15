@@ -195,7 +195,29 @@ fn protected_dirs() -> Vec<PathBuf> {
 }
 
 /// Refuse to change drive roots, system folders and FancyViewer's own folders.
+/// Inside the Photos app's library (a `.photoslibrary` package)? Its files belong to Photos, which keeps
+/// its own database about them: changing them behind its back can damage the library, so FancyViewer
+/// only reads there.
+pub fn in_photos_library(p: &Path) -> bool {
+    p.components().any(|c| {
+        matches!(c, std::path::Component::Normal(n) if n.to_string_lossy().to_lowercase().ends_with(".photoslibrary"))
+    })
+}
+
+/// May FancyViewer change (write, rename, delete, move) `p`?
 pub fn guard(p: &Path) -> Result<(), String> {
+    let abs = std::path::absolute(p).map_err(err)?;
+    if in_photos_library(&abs) {
+        return Err("This is inside the Photos library. FancyViewer only shows pictures there and never changes \
+                    them, because that could damage the library. To change a picture, copy it to another folder \
+                    first (Copy, then Paste in that folder)."
+            .into());
+    }
+    guard_system(&abs)
+}
+
+/// The drive and system-folder rules alone (also for the source of a copy, which is only read).
+fn guard_system(p: &Path) -> Result<(), String> {
     let abs = std::path::absolute(p).map_err(err)?;
     if abs.parent().is_none() || abs.file_name().is_none() {
         return Err(format!("“{}” is a whole drive; FancyViewer does not change drives as a whole.", abs.display()));
@@ -330,7 +352,9 @@ fn transfer(
         }
         let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let fail = |rep: &mut OpReport, why: String| rep.failed.push((name.clone(), why));
-        if let Err(e) = guard(src).and_then(|_| guard(&dest_dir.join("x"))) {
+        // A copy only reads its source (so copying out of the Photos library is fine); a move changes it.
+        let src_ok = if mode == Mode::Move { guard(src) } else { guard_system(src) };
+        if let Err(e) = src_ok.and_then(|_| guard(&dest_dir.join("x"))) {
             fail(&mut rep, e);
             continue;
         }
@@ -794,6 +818,11 @@ mod tests {
         }
         let d = tempfile::tempdir().unwrap();
         assert!(guard(&d.path().join("x.jpg")).is_ok());
+        let lib = d.path().join("Photos Library.photoslibrary/originals/A/1.heic");
+        assert!(in_photos_library(&lib));
+        assert!(guard(&lib).is_err(), "nothing inside the Photos library may be changed");
+        assert!(guard(&d.path().join("Photos Library.photoslibrary")).is_err());
+        assert!(!in_photos_library(&d.path().join("photoslibrary-notes/x.jpg")));
     }
 
     fn tree(base: &Path) -> PathBuf {

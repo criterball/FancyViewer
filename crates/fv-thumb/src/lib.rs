@@ -99,10 +99,24 @@ pub fn make(path: &Path, format: Format, size: u32) -> Result<Vec<u8>, ThumbErro
 /// (EXIF orientation). Used for thumbnails and for face detection.
 pub fn load(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, ThumbError> {
     let (orientation, embedded) = fv_meta::orientation_and_thumbnail(path, format);
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let raw = format == Format::Cr3 || (format == Format::Tiff && RAW_EXTS.contains(&ext.as_str()));
     let img = match format {
         Format::Jpeg | Format::Png | Format::Gif | Format::Bmp | Format::Webp => {
-            decode_limited(ImageReader::new(BufReader::new(std::fs::File::open(path)?)))?
+            match decode_limited(ImageReader::new(BufReader::new(std::fs::File::open(path)?))) {
+                Ok(img) => img,
+                // What the small decoders cannot read (JPEG-LS, unusual BMP …): the codec library.
+                Err(e) => return whole(path, max_side).map_err(|_| e),
+            }
         }
+        // A plain TIFF (a scan, an export): the picture itself; the embedded preview only if that fails.
+        Format::Tiff if !raw => match whole(path, max_side) {
+            Ok(img) => return Ok(img),
+            Err(e) => match embedded {
+                Some(j) => decode_limited(ImageReader::new(Cursor::new(j)))?,
+                None => return Err(e),
+            },
+        },
         // RAW (TIFF-based) and CR3: the camera's big embedded preview, else the
         // small EXIF thumbnail.
         Format::Tiff | Format::Cr3
@@ -114,7 +128,9 @@ pub fn load(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, 
         Format::Heif if let Ok(img) = fv_image::open(path).and_then(|p| fv_image::preview_rgb8(&p.image, max_side)) => {
             return Ok(DynamicImage::ImageRgb8(img));
         }
-        // HEIC it could not read / AVIF: FFmpeg when it is set up (full picture), else the embedded thumbnail.
+        // AVIF, JPEG XL, JPEG 2000, TGA, EXR, DICOM and the rest: the codec library (already upright).
+        Format::Avif | Format::Picture if let Ok(img) = whole(path, max_side) => return Ok(img),
+        // HEIC / AVIF it could not read: FFmpeg when it is set up (full picture), else the embedded thumbnail.
         Format::Heif | Format::Avif if external::ffmpeg_available() => match external::preview(path, max_side, false) {
             Ok(img) => return Ok(img), // FFmpeg already turned it upright
             Err(e) => match embedded {
@@ -122,6 +138,9 @@ pub fn load(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, 
                 None => return Err(e),
             },
         },
+        Format::Picture => return whole(path, max_side),
+        Format::Psd => return read_with(path, max_side, fv_image::view::decode_psd),
+        Format::Svg => return read_with(path, max_side, fv_image::view::decode_svg),
         // RAW without a big preview, or HEIC without FFmpeg: the embedded thumbnail if present.
         Format::Tiff | Format::Heif | Format::Avif | Format::Cr3 => match embedded {
             Some(j) => decode_limited(ImageReader::new(Cursor::new(j)))?,
@@ -132,6 +151,28 @@ pub fn load(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, 
     };
     let img = if img.width().max(img.height()) > max_side { img.thumbnail(max_side, max_side) } else { img };
     Ok(orient(img, orientation))
+}
+
+const RAW_EXTS: &[&str] = &[
+    "nef", "nrw", "cr2", "dng", "arw", "srf", "sr2", "orf", "pef", "rw2", "raf", "3fr", "erf", "kdc", "mrw", "srw",
+];
+
+/// The whole picture through the codec library (`fv-image`), upright, longest side at most `max_side`.
+fn whole(path: &Path, max_side: u32) -> Result<DynamicImage, ThumbError> {
+    read_with(path, max_side, fv_image::view::decode_rgba8)
+}
+
+fn read_with(
+    path: &Path,
+    max_side: u32,
+    decode: fn(&[u8], u32) -> Result<image::RgbaImage, String>,
+) -> Result<DynamicImage, ThumbError> {
+    const MAX_FILE: u64 = 2 << 30;
+    if std::fs::metadata(path)?.len() > MAX_FILE {
+        return Err(ThumbError::Decode("file larger than 2 GB".into()));
+    }
+    let bytes = std::fs::read(path)?;
+    decode(&bytes, max_side).map(DynamicImage::ImageRgba8).map_err(ThumbError::Decode)
 }
 
 /// Mark a thumbnail as used (its modified time), at most once a day, so trimming

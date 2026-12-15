@@ -12,9 +12,21 @@ The browser shows **all** files of a folder, so nothing gets missed. Use *Show* 
 
 Right-click files for copy, move, rename and delete. Almost everything can be undone with Cmd+Z, except *Delete permanently*. Files moved to the Trash can be put back from the Trash in Finder (select them and choose *Put Back*).
 
-**Favourite folders:** right-click a folder and choose *Add to favourites*, or press **Cmd+D** in the open folder. Favourites are listed at the top of the tree.
+**The folder tree:** click the small arrow in front of a folder, or double-click its name, to open or close it. **Collapse all** at the top of the tree closes every open folder; the way to the folder you are in stays open. **A−** and **A+** next to it (or Cmd+− and Cmd+=) make all text smaller or bigger; the size is remembered.
 
-**Videos** from phones and cameras (MP4 and MOV, also HEVC) get a thumbnail and play in the viewer.
+**Favourite folders:** open a folder and click ★ next to *Favourites* at the top of the tree, right-click a folder and choose *Add to favourites*, or press **Cmd+D**. Right-click a favourite to remove it or move it up and down.
+
+**The tree's width** follows the names shown in it, so the pictures get the rest of the window. Drag its right edge to set how wide it may get at most (narrower leaves long names cut off); double-click the edge to let it fit any name again.
+
+**What is remembered:** the window's size and place, how wide the folder tree may get, the text size and your favourites are kept when FancyViewer closes. The folder you had open is only opened again if you switch on *Settings → Starting → Remember the last used folder* (off at first); the tree always starts closed.
+
+**Photos library:** the library of Apple's Photos app appears under *Places*. FancyViewer shows all its pictures and videos in one list, named and sorted by the date they were taken. It is **view only**: nothing in the library is ever changed, moved, renamed, deleted or given stars, because that could damage it. To work with a picture, copy it to another folder first (Cmd+C, open the folder, Cmd+V). Pictures kept only in iCloud ("Optimize Mac Storage") are not on the Mac and do not appear.
+
+**Videos** get a thumbnail and play in the viewer: MP4 and MOV from phones and cameras, MKV and WebM, AVI, and MTS / M2TS / TS / MPG / VOB from camcorders and DVDs. The picture can be H.264, HEVC, VP8, VP9, AV1, MPEG-1/2, Motion JPEG, ProRes or DNxHD; DivX / Xvid (MPEG-4 Part 2) is not read yet.
+
+**Picture types:** JPEG, PNG, GIF, BMP, WebP, TIFF, HEIC / HEIF, AVIF, JPEG XL, JPEG 2000, JPEG-LS, Photoshop PSD / PSB (the flattened picture), SVG drawings, camera RAW files (the camera's own preview inside the file), and older and special formats: TGA, ICO, QOI, PBM / PGM / PPM, PCX, DDS, IFF / ILBM, XPM, Sun Raster, SGI, OpenEXR and Radiance HDR (bright light is rolled off gently instead of being cut), DPX, Cineon, FITS and DICOM. Any of them can be edited and saved as JPEG, PNG, TIFF or WebP.
+
+**Animated GIF and WebP** play in the viewer; Space pauses and plays on.
 
 ## viewer | The full-screen viewer
 The picture fills the screen. Move the mouse to an edge to open a panel:
@@ -26,12 +38,14 @@ The picture fills the screen. Move the mouse to an edge to open a panel:
 
 **Moving around:** ← → previous / next picture, Cmd+← Cmd+→ first / last picture of the folder, ↑ ↓ the previous / next folder beside this one (folders without pictures are skipped). The mouse wheel also goes to the next and previous picture.
 
+**How big a picture opens** is a choice in *Settings → Full-screen viewing*: fill the screen (small pictures are enlarged so the longer side touches the edge), shrink large pictures only (the start), or real size (100 %, drag to look around).
+
 **Zoom:** 0 fits the picture to the screen, 1 shows real size, 2 to 9 zoom to 200 % … 900 %, + and − zoom in and out. Drag to move a zoomed picture. Hold the left mouse button on a fitted picture for a magnifier.
 
 ## edit | Editing
 Edits happen in memory; the file is only written when you choose *Save as…*. If you leave a picture with changes, FancyViewer asks first.
 
-**Colour and light** (C): *Auto* sets brightness, contrast and colour, and every slider can be changed afterwards. Hold *Before* to compare; double-click a slider to reset it.
+**Colour and light** (C): a live histogram at the top, then sections you can open and close. *Light* and *Colour* are sliders whose track shows what they do. *Colour balance* has three wheels: drag the dot of the shadows, midtones or highlights towards a colour. *Levels* has the histogram with markers for the black point, the midtones and the white point, and the output range below. *Curves* is a graph like in other photo editors, for all colours (RGB) or red, green and blue alone: click to add a point, drag it, double-click it to remove it. *Auto* sets brightness, contrast and colour for you. Double-click any slider, wheel or graph to reset it. Nothing changes in the file until you save.
 
 **Crop** (X), **Resize** (Cmd+R), **Straighten** (T), **Retouch** (E: red eye, heal, clone, draw and text) and **Frame and watermark** (F).
 

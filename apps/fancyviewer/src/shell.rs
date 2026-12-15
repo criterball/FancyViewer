@@ -31,6 +31,17 @@ impl App {
         self.data_root.join("cache")
     }
 
+    /// Text and buttons one step bigger (+1) or smaller (−1), 80 % to 160 %; saved with the settings.
+    pub fn change_zoom(&mut self, ctx: &egui::Context, step: i32) {
+        let z = ((self.app_prefs.zoom * 10.0).round() + step as f32).clamp(8.0, 16.0) / 10.0;
+        if (z - self.app_prefs.zoom).abs() > 0.001 {
+            self.app_prefs.zoom = z;
+            ctx.set_zoom_factor(z);
+            crate::settings::save(&self.data_root, "app", &self.app_prefs);
+        }
+        self.note = Some((format!("Text size {} %", (z * 100.0).round()), std::time::Instant::now()));
+    }
+
     pub fn go(&mut self, s: Screen) {
         if s != self.screen {
             self.screen = s;
@@ -64,6 +75,12 @@ impl App {
         let p = |k: Key| ctx.input(|i| crate::pressed(i, k));
         let cmd = |k: Key| p(k).is_some_and(|m| m.command && !m.shift && !m.alt);
         let mut to = None;
+        if ctx.text_edit_focused() {
+        } else if cmd(Key::Equals) || cmd(Key::Plus) {
+            self.change_zoom(ctx, 1);
+        } else if cmd(Key::Minus) {
+            self.change_zoom(ctx, -1);
+        }
         if p(Key::F1).is_some() {
             to = Some(Screen::Help);
         } else if cmd(Key::B) {
@@ -81,6 +98,25 @@ impl App {
         }
         if let Some(s) = to {
             self.go(s);
+        }
+    }
+
+    /// Keep the window's place and size, and the tree's width, for next time (saved when the window closes).
+    pub fn remember_layout(&mut self, ctx: &egui::Context) {
+        let (outer, inner, full) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.outer_rect, v.inner_rect, v.fullscreen.unwrap_or(false) || v.maximized.unwrap_or(false))
+        });
+        // The full-screen viewer is not a place to remember.
+        if !full
+            && self.viewer.is_none()
+            && self.slideshow.is_none()
+            && let (Some(o), Some(i)) = (outer, inner)
+        {
+            self.app_prefs.window = Some([o.min.x, o.min.y, i.width(), i.height()]);
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            crate::settings::save(&self.data_root, "app", &self.app_prefs);
         }
     }
 

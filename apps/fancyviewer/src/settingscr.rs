@@ -23,16 +23,44 @@ pub const SIZES: [(&str, f32); 4] = [("Small", 0.9), ("Normal", 1.0), ("Large", 
 const LIMITS: [(u64, &str); 6] =
     [(0, "no limit"), (500, "500 MB"), (1000, "1 GB"), (2000, "2 GB"), (5000, "5 GB"), (10000, "10 GB")];
 
+/// How the full-screen viewer first shows a picture.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ViewSize {
+    /// Big pictures are made smaller to fit; small ones stay at their real size.
+    #[default]
+    ShrinkOnly,
+    /// Every picture fills the screen: the longer side touches the edge (small ones are enlarged).
+    Fill,
+    /// Every picture at its real size, pixel for pixel (big ones go past the edges; drag to look around).
+    Real,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppPrefs {
     pub zoom: f32,
     pub cache_limit_mb: u64,
+    /// Open the folder of last time at start-up (off: start with nothing open).
+    pub remember_folder: bool,
+    /// The window's position and size when FancyViewer was last closed: x, y, width, height (points).
+    pub window: Option<[f32; 4]>,
+    /// The most the folder tree may widen to fit its names, in points (set by dragging its edge).
+    pub tree_max: f32,
+    /// How the full-screen viewer first shows a picture.
+    pub view_size: ViewSize,
 }
 
 impl Default for AppPrefs {
     fn default() -> Self {
-        Self { zoom: 1.0, cache_limit_mb: 2000 }
+        Self {
+            zoom: 1.0,
+            cache_limit_mb: 2000,
+            remember_folder: false,
+            window: None,
+            tree_max: 360.0,
+            view_size: ViewSize::ShrinkOnly,
+        }
     }
 }
 
@@ -160,6 +188,10 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(10.0);
         text_size(app, ui);
         ui.add_space(12.0);
+        start_up(app, ui);
+        ui.add_space(12.0);
+        viewing(app, ui);
+        ui.add_space(12.0);
         thumbs(app, &mut s, ui, &ctx);
         ui.add_space(8.0);
         ui.label(
@@ -174,6 +206,56 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     });
     questions(app, &mut s, ui);
     app.settings_scr = s;
+}
+
+fn viewing(app: &mut App, ui: &mut egui::Ui) {
+    card(ui, |ui| {
+        ui.label(RichText::new("Full-screen viewing").font(bold(18.0)));
+        ui.label("How big a picture is shown when it opens:");
+        let mut v = app.app_prefs.view_size;
+        for (choice, text, note) in [
+            (
+                ViewSize::Fill,
+                "Fill the screen",
+                "The longer side touches the edge of the screen; small pictures are enlarged.",
+            ),
+            (
+                ViewSize::ShrinkOnly,
+                "Shrink large pictures only",
+                "Big pictures are made smaller to fit; small ones stay at their real size.",
+            ),
+            (
+                ViewSize::Real,
+                "Real size (100 %)",
+                "Pixel for pixel; big pictures go past the edges (drag to look around, 0 fits).",
+            ),
+        ] {
+            ui.radio_value(&mut v, choice, text);
+            ui.label(RichText::new(note).color(colors::MUTED).small());
+        }
+        if v != app.app_prefs.view_size {
+            app.app_prefs.view_size = v;
+            crate::settings::save(&app.data_root, "app", &app.app_prefs);
+        }
+    });
+}
+
+fn start_up(app: &mut App, ui: &mut egui::Ui) {
+    card(ui, |ui| {
+        ui.label(RichText::new("Starting").font(bold(18.0)));
+        if ui.checkbox(&mut app.app_prefs.remember_folder, "Remember the last used folder").changed() {
+            crate::settings::save(&app.data_root, "app", &app.app_prefs);
+        }
+        ui.label(
+            RichText::new(
+                "On: FancyViewer opens the folder you had open last time. Off: it starts with no folder open. \
+                 The window's size and position, the width of the folder tree and the text size are always \
+                 remembered.",
+            )
+            .color(colors::MUTED)
+            .small(),
+        );
+    });
 }
 
 fn text_size(app: &mut App, ui: &mut egui::Ui) {

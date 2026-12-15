@@ -5,9 +5,11 @@
 //! beside the program. Start with a folder: `FancyViewer.exe D:\Photos`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod anim;
 mod batchdlg;
 mod browse;
 mod browser;
+mod colorui;
 mod compare;
 mod createdlg;
 mod data;
@@ -117,11 +119,16 @@ struct App {
     ctx: egui::Context,
     /// Open the tree down to this folder (after navigating).
     tree_reveal: Option<PathBuf>,
+    /// Bumped by "Collapse all": every tree row gets a fresh (closed) open/closed state.
+    tree_gen: u32,
+    /// Width the folder tree's rows need (measured while drawing; used for the next frame).
+    tree_need: f32,
+    tree_fit: f32,
+    tree_left: f32,
     scroll_to: Option<usize>,
     last_scroll: (f32, f32),
     tree: HashMap<PathBuf, Vec<(String, PathBuf)>>,
     places: Vec<(&'static str, String, PathBuf)>,
-    drives: Vec<(&'static str, String, PathBuf)>,
     nav: Option<PathBuf>,
     viewer: Option<viewer::Viewer>,
     editor: editor::Editor,
@@ -133,6 +140,8 @@ struct App {
     driver: Option<drive::Driver>,
     /// The video playing in the viewer.
     player: Option<player::Player>,
+    /// The animated GIF / WebP playing in the viewer.
+    anim: Option<anim::Anim>,
     slideshow: Option<slideshow::Slideshow>,
     /// Compare 2–4 pictures side by side (P).
     compare: Option<compare::Compare>,
@@ -157,7 +166,7 @@ struct App {
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, data: data::DataDirs, start: Option<PathBuf>) -> Self {
         style(&cc.egui_ctx);
-        let places = fv_platform::known_folders()
+        let mut places: Vec<(&'static str, String, PathBuf)> = fv_platform::known_folders()
             .into_iter()
             .map(|k| {
                 let (icon, name) = match k.id {
@@ -172,24 +181,18 @@ impl App {
                 (icon, name.to_string(), k.path)
             })
             .collect();
-        let drives = fv_platform::volumes()
-            .into_iter()
-            .map(|v| {
-                let root = browse::shown(&v.path);
-                let name = if v.label.is_empty() {
-                    root.clone()
-                } else {
-                    format!("{} ({})", v.label, root.trim_end_matches('\\'))
-                };
-                let icon = match v.kind {
-                    fv_platform::VolumeKind::Removable => icons::USB,
-                    fv_platform::VolumeKind::Network => icons::NETWORK,
-                    fv_platform::VolumeKind::Optical => icons::DISC,
-                    _ => icons::DRIVE,
-                };
-                (icon, name, v.path)
-            })
-            .collect();
+        // The Photos app's library (or libraries) in Pictures, as one place each: view only.
+        if let Some(pics) = places.iter().find(|p| p.1 == "Pictures").map(|p| p.2.clone())
+            && let Ok(rd) = std::fs::read_dir(&pics)
+        {
+            let mut libs: Vec<PathBuf> =
+                rd.flatten().map(|d| d.path()).filter(|p| browse::is_photos_library(p)).collect();
+            libs.sort();
+            for lib in libs {
+                let name = lib.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                places.insert(1, (icons::PICTURES, name, lib));
+            }
+        }
         let (samples_tx, samples_rx) = std::sync::mpsc::channel();
         let data_root = data.root.clone();
         let mut app = Self {
@@ -214,11 +217,14 @@ impl App {
             cols: 1,
             ctx: cc.egui_ctx.clone(),
             tree_reveal: None,
+            tree_need: 0.0,
+            tree_fit: 0.0,
+            tree_left: 0.0,
+            tree_gen: 0,
             scroll_to: None,
             last_scroll: (0.0, 0.0),
             tree: HashMap::new(),
             places,
-            drives,
             nav: None,
             viewer: None,
             editor: editor::Editor::new(cc.egui_ctx.clone()),
@@ -226,6 +232,7 @@ impl App {
             undo_rx: None,
             driver: drive::Driver::from_env(),
             player: None,
+            anim: None,
             slideshow: None,
             compare: None,
             marks: marks::Marks::new(&data.root),
@@ -239,15 +246,48 @@ impl App {
             settings_scr: Default::default(),
             app_prefs: settings::load(&data.root, "app"),
         };
-        cc.egui_ctx.set_zoom_factor(app.app_prefs.zoom.clamp(0.8, 1.5));
+        cc.egui_ctx.set_zoom_factor(app.app_prefs.zoom.clamp(0.8, 1.6));
         settingscr::trim_later(app.loader_cache(), app.app_prefs.cache_limit_mb);
-        // The folder named on the command line, else the one open last time (not in test mode).
-        let last =
-            app.prefs.last_folder.clone().filter(|p| p.is_dir() && std::env::var_os("FANCYVIEWER_DRIVE").is_none());
-        if let Some(p) = start.or(last) {
-            app.open_folder(&p, false);
+        // The folder named on the command line, else (when the setting is on) the one open last time.
+        let last = app.prefs.last_folder.clone().filter(|p| app.app_prefs.remember_folder && p.is_dir());
+        match start {
+            Some(p) if p.is_file() => app.open_path(&p),
+            Some(p) => app.open_folder(&p, false),
+            None => {
+                if let Some(p) = last {
+                    app.open_folder(&p, false);
+                }
+            }
         }
+        // The tree starts closed: it is not unfolded down to that folder.
+        app.tree_reveal = None;
+        let ctx = cc.egui_ctx.clone();
+        fv_platform::opened::set_waker(move || ctx.request_repaint());
         app
+    }
+
+    /// A file or folder the system asked us to open (Finder, Open With, the Dock icon): a folder is shown in
+    /// the browser, a picture or video in the full-screen viewer.
+    fn open_path(&mut self, p: &Path) {
+        if p.is_dir() {
+            self.viewer = None;
+            self.open_folder(p, true);
+            return;
+        }
+        let Some(dir) = p.parent() else { return };
+        self.viewer = None;
+        self.open_folder(dir, true);
+        let i = self.listing.as_ref().and_then(|l| l.entries.iter().position(|e| e.path == p));
+        match i {
+            Some(i) => {
+                self.selected = Some(i);
+                self.anchor = Some(i);
+                self.picked = [i].into();
+                self.open_entry(i);
+            }
+            None => self.note = Some(("That file is hidden by the filter in use.".into(), std::time::Instant::now())),
+        }
+        self.screen = shell::Screen::Browse;
     }
 
     fn open_folder(&mut self, p: &Path, remember: bool) {
@@ -261,6 +301,16 @@ impl App {
                 self.tree_reveal = Some(l.path.clone());
                 self.prefs.last_folder = Some(l.path.clone());
                 crate::settings::save(&self.data_root, "browser", &self.prefs);
+                if browse::is_photos_library(&l.path) {
+                    self.note = Some((
+                        format!(
+                            "Photos library: {} pictures and videos, shown by date taken. View only: nothing here is \
+                             ever changed. To edit one, copy it to another folder first.",
+                            l.all.len()
+                        ),
+                        std::time::Instant::now(),
+                    ));
+                }
                 self.listing = Some(l);
                 self.name_filter.clear();
                 self.picked.clear();
@@ -356,6 +406,7 @@ impl App {
         let mut lines: Vec<String> = Vec::new();
         lines.push(format!("screen={:?}", self.screen));
         lines.push(format!("exit_ask={}", self.exit_ask));
+        lines.push(format!("tree_gen={} zoom={}", self.tree_gen, self.app_prefs.zoom));
         if let Some(l) = &self.listing {
             lines.push(format!("folder={}", browse::shown(&l.path)));
             lines.push(format!("entries={}", l.entries.len()));
@@ -504,7 +555,12 @@ impl eframe::App for App {
             self.write_state();
         }
         self.take_finished(&ctx);
+        // Files sent by Finder (the last one is shown when several come at once).
+        if let Some(p) = fv_platform::opened::take().pop() {
+            self.open_path(&p);
+        }
         self.guard_close(&ctx);
+        self.remember_layout(&ctx);
         self.exit_question(&ctx);
         if self.marks.poll() {
             self.refilter_pending = true;
@@ -628,6 +684,9 @@ pub fn bold(size: f32) -> FontId {
 
 fn style(ctx: &egui::Context) {
     fonts(ctx);
+    // Text size is FancyViewer's own setting (Cmd+= / Cmd+−, A− / A+, Settings), saved between runs: egui's
+    // built-in keyboard zoom would change it a second time without saving.
+    ctx.options_mut(|o| o.zoom_with_keyboard = false);
     ctx.set_visuals(egui::Visuals::dark());
     ctx.all_styles_mut(|s| {
         use egui::TextStyle::*;
@@ -650,13 +709,16 @@ fn main() -> eframe::Result {
         std::process::exit(code);
     }
     let start = std::env::args_os().nth(1).map(PathBuf::from);
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("FancyViewer")
-            .with_inner_size([1280.0, 800.0])
-            .with_min_inner_size([800.0, 500.0]),
-        ..Default::default()
+    let data = data::data_dirs();
+    // The window where it was last time (its size and position are saved when FancyViewer closes).
+    let saved: Option<[f32; 4]> =
+        data.as_ref().ok().and_then(|d| settings::load::<settingscr::AppPrefs>(&d.root, "app").window);
+    let mut viewport = egui::ViewportBuilder::default().with_title("FancyViewer").with_min_inner_size([800.0, 500.0]);
+    viewport = match saved.filter(|w| w[2] >= 400.0 && w[3] >= 300.0) {
+        Some([x, y, w, h]) => viewport.with_inner_size([w, h]).with_position([x, y]),
+        None => viewport.with_inner_size([1280.0, 800.0]),
     };
+    let options = eframe::NativeOptions { viewport, ..Default::default() };
     if start.as_deref() == Some(Path::new("--icons")) {
         return eframe::run_native(
             "FancyViewer",
@@ -667,12 +729,25 @@ fn main() -> eframe::Result {
             }),
         );
     }
-    let data = data::data_dirs();
     if let Ok(d) = &data {
         install_crash_log(d.root.join("logs"));
     }
     match data {
-        Ok(d) => eframe::run_native("FancyViewer", options, Box::new(move |cc| Ok(Box::new(App::new(cc, d, start))))),
+        Ok(d) => {
+            // Our own event loop, so the handler for files opened from Finder is in place before the app has
+            // finished starting (a picture double-clicked while FancyViewer was closed arrives then).
+            let event_loop = winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event()
+                .build()
+                .map_err(eframe::Error::WinitEventLoop)?;
+            fv_platform::opened::install();
+            let mut app = eframe::create_native(
+                "FancyViewer",
+                options,
+                Box::new(move |cc| Ok(Box::new(App::new(cc, d, start)))),
+                &event_loop,
+            );
+            event_loop.run_app(&mut app).map_err(eframe::Error::WinitEventLoop)
+        }
         Err(msg) => eframe::run_native(
             "FancyViewer",
             options,

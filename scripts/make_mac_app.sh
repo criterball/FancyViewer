@@ -57,6 +57,65 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSDownloadsFolderUsageDescription</key><string>$USE</string>
   <key>NSRemovableVolumesUsageDescription</key><string>$USE</string>
   <key>NSNetworkVolumesUsageDescription</key><string>$USE</string>
+  <!-- Pictures, videos and folders FancyViewer can open: it is offered in Finder's "Open With", and can be
+       made the default app for a kind of file (Get Info, Open with, Change All). "Alternate" never takes
+       over from another app by itself. Types that conform to public.image / public.movie are covered too. -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Picture</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.image</string>
+        <string>public.jpeg</string>
+        <string>public.png</string>
+        <string>com.compuserve.gif</string>
+        <string>com.microsoft.bmp</string>
+        <string>org.webmproject.webp</string>
+        <string>public.tiff</string>
+        <string>public.heic</string>
+        <string>public.heif</string>
+        <string>public.avif</string>
+        <string>public.jxl</string>
+        <string>public.jpeg-2000</string>
+        <string>com.adobe.photoshop-image</string>
+        <string>public.svg-image</string>
+        <string>com.truevision.tga-image</string>
+        <string>com.microsoft.ico</string>
+        <string>com.ilm.openexr-image</string>
+        <string>public.radiance</string>
+        <string>public.pbm</string>
+        <string>com.sgi.sgi-image</string>
+        <string>public.camera-raw-image</string>
+        <string>com.adobe.raw-image</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Video</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.movie</string>
+        <string>public.mpeg-4</string>
+        <string>com.apple.quicktime-movie</string>
+        <string>public.avi</string>
+        <string>org.matroska.mkv</string>
+        <string>org.webmproject.webm</string>
+        <string>public.mpeg-2-transport-stream</string>
+        <string>public.mpeg</string>
+        <string>public.mpeg-2-video</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Folder</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>None</string>
+      <key>LSItemContentTypes</key><array><string>public.folder</string></array>
+    </dict>
+  </array>
   <key>NSAppleEventsUsageDescription</key><string>FancyViewer asks Finder to move files to the Trash, so “Put Back” works.</string>
 </dict>
 </plist>

@@ -14,6 +14,7 @@
 
 pub mod geometry;
 pub mod jpegcrop;
+pub mod view;
 
 use craft_image_codecs as cc;
 pub use craft_image_codecs::{ChannelLayout, Format, Image, SampleType};
@@ -102,16 +103,28 @@ pub fn save_formats() -> [(Format, &'static str, &'static str); 4] {
 /// Open a photo and turn it upright (its EXIF orientation applied and reset to 1).
 pub fn open(path: &Path) -> Result<Photo, String> {
     let bytes = std::fs::read(path).map_err(err)?;
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if matches!(ext.as_str(), "svg" | "svgz") {
+        // A drawing has no pixels of its own: it is drawn at its size (at most 8192 across) for editing.
+        return flat(view::decode_svg(&bytes, 8192)?);
+    }
     open_bytes(&bytes)
 }
 
+/// A picture that has no codec of its own here (a flattened PSD, a drawn SVG), saved like a PNG.
+fn flat(img: image::RgbaImage) -> Result<Photo, String> {
+    let (w, h) = img.dimensions();
+    let image = Image::from_raw(w, h, ChannelLayout::Rgba, SampleType::U8, img.into_raw()).map_err(err)?;
+    Ok(Photo { image, format: Format::Png, orientation: 1 })
+}
+
 pub fn open_bytes(bytes: &[u8]) -> Result<Photo, String> {
+    if bytes.starts_with(b"8BPS") {
+        return flat(view::decode_psd(bytes, u32::MAX)?);
+    }
     let format = detect(bytes).ok_or("This file type cannot be edited (unknown picture format).")?;
-    if !matches!(
-        format,
-        Format::Jpeg | Format::Png | Format::Tiff | Format::WebP | Format::Heif | Format::Bmp | Format::Gif
-    ) {
-        return Err(format!("{format:?} pictures cannot be edited in FancyViewer yet."));
+    if !format.caps().read {
+        return Err(format!("{format:?} pictures cannot be opened in FancyViewer yet."));
     }
     if let Ok((w, h)) = cc::probe_size(bytes)
         && u64::from(w) * u64::from(h) > MAX_PIXELS

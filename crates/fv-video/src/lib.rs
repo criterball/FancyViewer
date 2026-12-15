@@ -11,12 +11,12 @@
 //! process with a time limit (see fv-thumb), and here every size is capped:
 //! picture size, packet size and how many packets are decoded.
 
+mod demux;
 #[cfg(windows)]
 mod mf;
 pub mod play;
 
 use craft_media::ByteSource;
-use craft_media::isobmff::{self, TrackKind};
 use craft_video::TrackDecoder;
 use craft_video::frame::{ColorFamily, Plane, Samples, VideoFrame};
 use image::RgbImage;
@@ -56,30 +56,26 @@ pub fn poster_bytes(bytes: &[u8], max_side: u32) -> Result<RgbImage, Error> {
 }
 
 fn poster_from<S: ByteSource + ?Sized>(file: &S, max_side: u32) -> Result<RgbImage, Error> {
-    let mp4 = isobmff::open(file).map_err(|x| err("not a readable MP4/MOV", x))?;
-    let ti = mp4.track_of_kind(TrackKind::Video).ok_or_else(|| Error("no video in this file".into()))?;
-    let track = &mp4.tracks[ti];
-    if track.samples.is_empty() {
+    let media = demux::Media::open(file)?;
+    let track = media.video.as_ref().ok_or_else(|| Error("no video in this file".into()))?;
+    if track.packets.is_empty() {
         return Err(Error("the video track is empty".into()));
     }
     if u64::from(track.width) * u64::from(track.height) > MAX_PIXELS {
         return Err(Error(format!("picture too big ({}×{})", track.width, track.height)));
     }
     // About 1 s in, or a tenth of a short clip; then the key frame at or before it.
-    let ts = i64::from(track.timescale.max(1));
-    let dur = i64::try_from(track.duration).unwrap_or(i64::MAX);
-    let target = ts.min(dur / 10);
-    let at = track.sample_at_presentation_time(target).unwrap_or(0);
-    let start = track.sync_sample_before(at);
+    let target = 1.0f64.min(track.duration / 10.0);
+    let start = track.key_before(track.packet_at(target));
 
-    let params = track.codec_params();
-    let mut dec = TrackDecoder::with_threads(&params, 1).map_err(|x| err("this kind of video is not supported", x))?;
+    let mut dec =
+        TrackDecoder::with_threads(&track.params, 1).map_err(|x| err("this kind of video is not supported", x))?;
     let mut frame: Option<VideoFrame> = None;
-    for (i, s) in track.samples.iter().enumerate().skip(start).take(MAX_PACKETS) {
+    for (i, s) in track.packets.iter().enumerate().skip(start).take(MAX_PACKETS) {
         if s.size > MAX_PACKET {
             return Err(Error("a video packet is too big".into()));
         }
-        let packet = mp4.read_sample(file, ti, i).map_err(|x| err("cannot read the video", x))?;
+        let packet = media.read(file, demux::Kind::Video, i)?;
         // A damaged packet is skipped; the decoder carries on with the next one.
         let mut got = dec.decode(&packet, s.pts).unwrap_or_default();
         if got.is_empty() && i == start {
@@ -97,7 +93,7 @@ fn poster_from<S: ByteSource + ?Sized>(file: &S, max_side: u32) -> Result<RgbIma
     let frame = frame.ok_or_else(|| Error("no picture could be decoded".into()))?;
     let img = to_rgb(&frame, max_side)?;
     // Display matrix in quarter turns clockwise (1 = iPhone portrait).
-    Ok(match track.display_rotation() {
+    Ok(match track.rotation {
         Some(1) => image::imageops::rotate90(&img),
         Some(2) => image::imageops::rotate180(&img),
         Some(3) => image::imageops::rotate270(&img),

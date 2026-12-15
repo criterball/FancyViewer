@@ -5,7 +5,9 @@
 //! step per frame, like a person would. It works while the window is in the background, so the user can keep
 //! working. Coordinates are window points (inside the frame). Commands, one per line:
 //!   click X Y · dblclick X Y · rclick X Y · move X Y · drag X1 Y1 X2 Y2 · key NAME · ctrl NAME · shift NAME ·
-//!   alt NAME · type TEXT · wheel DY · ctrlwheel DY · wait MS · state
+//!   alt NAME · type TEXT · wheel DY · ctrlwheel DY · wait MS · state · shot FILE.png
+//! `shot` saves a picture of the app's own window (made by the app itself, so no screen-recording permission
+//! is needed).
 //! `state` writes a short summary of what the app shows to `<file>.out` (for checks in scripts).
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, pos2};
@@ -21,6 +23,7 @@ enum Step {
     Wheel(f32, Modifiers),
     Wait(Duration),
     State,
+    Shot(PathBuf),
 }
 
 pub struct Driver {
@@ -87,6 +90,7 @@ impl Driver {
                 Some("ctrlwheel") => q.push_back(Step::Wheel(n(1), Modifiers::COMMAND)),
                 Some("wait") => q.push_back(Step::Wait(Duration::from_millis(n(1) as u64))),
                 Some("state") => q.push_back(Step::State),
+                Some("shot") => q.push_back(Step::Shot(PathBuf::from(line.trim_start()[4..].trim()))),
                 _ => {}
             }
         }
@@ -134,6 +138,14 @@ impl Driver {
             }
             Step::Wait(d) => self.wait_until = Instant::now() + d,
             Step::State => self.want_state = true,
+            Step::Shot(to) => {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(move |image| {
+                    let px: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
+                    if let Some(img) = image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, px) {
+                        let _ = img.save(&to);
+                    }
+                })));
+            }
         }
         ctx.request_repaint();
     }

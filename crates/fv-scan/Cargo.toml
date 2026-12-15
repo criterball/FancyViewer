@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 fv-model = { version = "0.1.0", path = "../fv-model" }
+craft-image-codecs = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540" }
 walkdir = "2.5.0"
 
 [lints]

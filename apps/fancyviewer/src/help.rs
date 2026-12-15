@@ -13,10 +13,12 @@ const TEXT: &str = include_str!("../assets/help.txt");
 const KEYS: &[(&str, &str)] = &[
     ("F1", "Open this help"),
     ("Esc  or  Cmd+B", "Back to the File browser"),
+    ("Cmd+=  /  Cmd+−", "Bigger / smaller text (also A+ / A− above the folder tree)"),
     ("Cmd+,", "Settings"),
     ("Cmd+Q", "Quit FancyViewer"),
     ("File browser", ""),
     ("Enter  or  double-click", "Open a folder, or view a picture full screen"),
+    ("Double-click in the tree", "Open or close that folder in the tree"),
     ("Backspace  /  Option+←  /  Option+→", "Up one folder / back / forward"),
     ("F2  /  F8", "Rename  /  New folder"),
     ("Cmd+C, Cmd+X, Cmd+V", "Copy, cut, paste (never overwrites: a clash gets “(2)”)"),

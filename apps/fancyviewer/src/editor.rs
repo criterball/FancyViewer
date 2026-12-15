@@ -114,6 +114,12 @@ pub struct Editor {
     controls: Vec<fv_adjust::Control>,
     formats: Vec<&'static str>,
     events: Vec<Event>,
+    /// Histogram of the current preview (for the colour tools' graphs).
+    pub hist: Option<crate::histo::Histo>,
+    /// Which channel the curves graph shows.
+    curve_chan: crate::colorui::Chan,
+    /// Height of the open tool's form when last drawn (the fly-out is made that tall).
+    pub tool_h: f32,
 }
 
 impl Editor {
@@ -136,6 +142,9 @@ impl Editor {
             controls: fv_adjust::controls(),
             formats: fv_app::edit::formats(),
             events: Vec::new(),
+            hist: None,
+            curve_chan: Default::default(),
+            tool_h: 0.0,
         }
     }
 
@@ -220,6 +229,7 @@ impl Editor {
                 Reply::State { state, preview } => {
                     if let Some(p) = preview {
                         let (w, h) = p.dimensions();
+                        self.hist = Some(crate::histo::Histo::of_rgb(p.as_raw()));
                         let img = egui::ColorImage::from_rgb([w as usize, h as usize], p.as_raw());
                         self.tex = Some(ctx.load_texture("edit-preview", img, egui::TextureOptions::LINEAR));
                     }
@@ -531,7 +541,7 @@ impl Editor {
         };
         let lossless_ok = self.can_crop_losslessly();
         let mut action: Option<Act> = None;
-        egui::ScrollArea::vertical().id_salt("tool").show(ui, |ui| {
+        let out = egui::ScrollArea::vertical().id_salt("tool").show(ui, |ui| {
             ui.spacing_mut().slider_width = 170.0;
             match &mut self.tool {
                 Tool::None => {}
@@ -578,14 +588,20 @@ impl Editor {
                         } else if *keep && *h != oh {
                             *w = ((*h as f64 * ratio).round() as u32).max(1);
                         }
-                        ui.horizontal(|ui| {
-                            for p in [25u32, 50, 75] {
-                                if ui.button(format!("{p}%")).clicked() {
-                                    *w = (s.width * p / 100).max(1);
-                                    *h = (s.height * p / 100).max(1);
+                        // Quick sizes: smaller and bigger. Bigger ones that would pass 200 megapixels are off.
+                        ui.horizontal_wrapped(|ui| {
+                            for p in [25u64, 50, 75, 125, 150, 200, 300] {
+                                let (nw, nh) = ((s.width as u64 * p / 100).max(1), (s.height as u64 * p / 100).max(1));
+                                let fits = nw * nh <= 200_000_000;
+                                let b = ui.add_enabled(fits, egui::Button::new(format!("{p}%")));
+                                if b.on_disabled_hover_text("Too big: more than 200 megapixels").clicked() {
+                                    (*w, *h) = (nw as u32, nh as u32);
                                 }
                             }
                         });
+                        if *w > s.width {
+                            hint(ui, "Making a picture bigger adds no detail; it gets softer.");
+                        }
                     }
                     buttons(ui, "Resize", &mut action, Act::Resize);
                 }
@@ -685,32 +701,80 @@ impl Editor {
                             action = Some(Act::AdjustNow);
                         }
                     });
-                    let before = serde_json::to_value(&**a).unwrap_or_default();
-                    let mut v = before.clone();
-                    let mut section = "";
-                    for c in &self.controls {
-                        if c.section != section {
-                            section = c.section;
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(section.to_uppercase()).font(bold(12.0)).color(colors::MUTED));
+                    crate::colorui::histogram(ui, self.hist.as_ref());
+                    ui.add_space(4.0);
+                    let mut t = (**a).clone();
+                    // Plain sliders of one section, through the adjustments' names (as stored in settings).
+                    let sliders = |ui: &mut egui::Ui, t: &mut fv_adjust::Adjust, section: &str, controls: &[fv_adjust::Control]| {
+                        let mut v = serde_json::to_value(&*t).unwrap_or_default();
+                        let before = v.clone();
+                        for c in controls.iter().filter(|c| c.section == section) {
+                            let mut x = v.get(c.key).and_then(|x| x.as_f64()).unwrap_or(c.default);
+                            match crate::colorui::track(c.key) {
+                                Some(stops) => {
+                                    crate::colorui::coloured_slider(ui, &mut x, (c.min, c.max, c.default, c.step), c.label, stops);
+                                }
+                                None => {
+                                    let r = ui.add(egui::Slider::new(&mut x, c.min..=c.max).step_by(c.step).text(c.label));
+                                    if r.double_clicked() {
+                                        x = c.default;
+                                    }
+                                }
+                            }
+                            if let Some(m) = v.as_object_mut() {
+                                m.insert(c.key.into(), serde_json::json!(x));
+                            }
                         }
-                        let mut x = v.get(c.key).and_then(|x| x.as_f64()).unwrap_or(c.default);
-                        let r = ui.add(egui::Slider::new(&mut x, c.min..=c.max).step_by(c.step).text(c.label));
-                        if r.double_clicked() {
-                            x = c.default;
+                        if v != before
+                            && let Ok(n) = serde_json::from_value::<fv_adjust::Adjust>(v)
+                        {
+                            *t = n;
                         }
-                        if let Some(m) = v.as_object_mut() {
-                            m.insert(c.key.into(), serde_json::json!(x));
-                        }
-                    }
-                    if v != before
-                        && let Ok(n) = serde_json::from_value::<fv_adjust::Adjust>(v)
-                    {
-                        **a = n;
+                    };
+                    let section = |ui: &mut egui::Ui, title: &str, open: bool, add: &mut dyn FnMut(&mut egui::Ui)| {
+                        egui::CollapsingHeader::new(RichText::new(title).font(bold(14.0)))
+                            .id_salt(("adjust-section", title))
+                            .default_open(open)
+                            .show(ui, |ui| add(ui));
+                    };
+                    let controls = &self.controls;
+                    section(ui, "Light", true, &mut |ui| sliders(ui, &mut t, "Light", controls));
+                    section(ui, "Colour", true, &mut |ui| sliders(ui, &mut t, "Colour", controls));
+                    section(ui, "Colour balance", false, &mut |ui| {
+                        crate::colorui::balance(ui, &mut t);
+                        hint(ui, "Drag a dot towards a colour to tint the shadows, midtones or highlights. Double-click a wheel to reset it.");
+                    });
+                    section(ui, "Levels", false, &mut |ui| {
+                        crate::colorui::levels(ui, &mut t, self.hist.as_ref());
+                        hint(ui, "Drag the black, grey and white markers under the histogram, and the output markers below. Double-click to reset.");
+                    });
+                    let chan = &mut self.curve_chan;
+                    let hist = self.hist.as_ref();
+                    section(ui, "Curves", false, &mut |ui| {
+                        ui.horizontal(|ui| {
+                            for (c, name) in crate::colorui::Chan::ALL {
+                                if ui.selectable_label(*chan == c, name).clicked() {
+                                    *chan = c;
+                                }
+                            }
+                            if ui.small_button("Reset").on_hover_text("Straighten this curve again").clicked() {
+                                chan.points(&mut t).clear();
+                            }
+                        });
+                        crate::colorui::curve(ui, &mut t, *chan, hist);
+                        hint(ui, "Click to add a point, drag to move it, double-click it (or drag it off the graph) to remove it.");
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("Tone regions").size(13.0).color(colors::MUTED));
+                        sliders(ui, &mut t, "Curve", controls);
+                    });
+                    section(ui, "Presence", false, &mut |ui| sliders(ui, &mut t, "Presence", controls));
+                    section(ui, "Detail", false, &mut |ui| sliders(ui, &mut t, "Detail", controls));
+                    if t != **a {
+                        **a = t;
                         action = Some(Act::AdjustNow);
                     }
                     ui.add_space(8.0);
-                    hint(ui, "Double-click a slider to reset it. The changes are saved with “Save as…”.");
+                    hint(ui, "Double-click a slider, wheel or graph to reset it. The changes are saved with “Save as…”.");
                     if ui.button("Done").clicked() {
                         action = Some(Act::Cancel);
                     }
@@ -901,6 +965,7 @@ impl Editor {
                 }
             }
         });
+        self.tool_h = out.content_size.y;
         match action {
             None => {}
             Some(Act::Cancel) => self.cancel_tool(),
