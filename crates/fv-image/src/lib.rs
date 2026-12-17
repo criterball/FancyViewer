@@ -146,7 +146,12 @@ pub fn open_bytes(bytes: &[u8]) -> Result<Photo, String> {
     {
         return Err(format!("This picture is too large to edit ({w} × {h})."));
     }
-    let img = cc::decode(bytes).map_err(|e| format!("Could not read the picture: {e}"))?;
+    // Decoded as stored, so the file's own orientation is still known: a lossless turn of a JPEG works out
+    // the new orientation tag from it. (Decoding upright straight away resets it to 1, and a phone photo
+    // stored sideways would then be turned from the wrong start.) `oriented` turns it upright and resets
+    // the tag in the picture's metadata, so a re-encoded save is not turned again.
+    let opts = cc::DecodeOptions { keep_orientation: true, ..Default::default() };
+    let img = cc::decode_with(bytes, &opts).map_err(|e| format!("Could not read the picture: {e}"))?;
     let orientation = img.meta.exif.as_deref().map(cc::exif_orientation).unwrap_or(1);
     let image = img.oriented(orientation).map_err(err)?;
     Ok(Photo { image, format, orientation })

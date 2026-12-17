@@ -529,6 +529,61 @@ mod tests {
         assert_eq!(std::fs::read(&f).unwrap(), original_bytes);
     }
 
+    /// Where the red corner block of a saved picture is shown: (left?, top?).
+    fn red_corner(path: &Path) -> (bool, bool) {
+        let img = fv_image::open(path).unwrap().image;
+        let (w, h) = img.dimensions();
+        let rgb = image::RgbImage::from_raw(w, h, img.converted(fv_image::ChannelLayout::Rgb, fv_image::SampleType::U8).data().to_vec()).unwrap();
+        let red = |x: u32, y: u32| rgb.get_pixel(x, y)[0] > 150 && rgb.get_pixel(x, y)[2] < 100;
+        let corners = [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3)];
+        let i = corners.iter().position(|&(x, y)| red(x, y)).expect("one red corner");
+        (i % 2 == 0, i < 2)
+    }
+
+    /// One turn left, saved without re-compressing, shows turned left once — also for a photo whose file
+    /// already says it is turned (phones store portrait photos that way).
+    #[test]
+    fn one_turn_left_is_saved_as_one_turn_left() {
+        let _l = crate::fileops::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        if crate::exiftool::path().is_err() {
+            eprintln!("skip: no ExifTool");
+            return;
+        }
+        for start in [1u16, 6, 8, 3] {
+            let d = tempfile::tempdir().unwrap();
+            let f = d.path().join("pic.jpg");
+            // Red block at the top left of the stored pixels, blue elsewhere.
+            image::RgbImage::from_fn(40, 30, |x, y| if x < 12 && y < 12 { image::Rgb([230, 20, 20]) } else { image::Rgb([20, 20, 200]) })
+                .save(&f)
+                .unwrap();
+            if start != 1 {
+                let args: Vec<String> = ["-overwrite_original", "-n", &format!("-Orientation={start}"), &f.to_string_lossy()]
+                    .map(String::from)
+                    .to_vec();
+                crate::exiftool::run(&args).unwrap();
+            }
+            let before = red_corner(&f);
+            for (edit, name) in [(Edit::RotateLeft, "left"), (Edit::RotateRight, "right")] {
+                let mut s = Session::open(&f).unwrap();
+                s.apply(edit).unwrap();
+                let r = s.save(SaveMode::Copy, "JPEG", fv_image::SaveOptions::default(), Some(&format!("{name}.jpg"))).unwrap();
+                assert!(r.lossless);
+                // Turning left moves the top-left corner to the bottom left; right moves it to the top right.
+                let (left, top) = before;
+                let want = if name == "left" { (top, !left) } else { (!top, left) };
+                assert_eq!(red_corner(&r.path), want, "orientation {start}, turned {name}");
+                // The same turn with another edit (so the picture is encoded again) lands the same way.
+                let mut s = Session::open(&f).unwrap();
+                s.apply(edit).unwrap();
+                s.apply(Edit::Grayscale).unwrap();
+                let r = s.save(SaveMode::Copy, "JPEG", fv_image::SaveOptions::default(), Some(&format!("{name}-grey.jpg"))).unwrap();
+                assert!(!r.lossless);
+                let img = fv_image::open(&r.path).unwrap();
+                assert_eq!(img.orientation, 1, "a re-encoded picture is stored upright");
+            }
+        }
+    }
+
     #[test]
     fn step_back_reset_and_preview() {
         let d = tempfile::tempdir().unwrap();

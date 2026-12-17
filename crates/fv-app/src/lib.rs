@@ -68,5 +68,14 @@ pub fn thumb_key(p: &Path, m: &std::fs::Metadata) -> String {
     h.update(&m.len().to_le_bytes());
     let t = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
     h.update(&t.to_le_bytes());
+    // The change time too: saving an edit keeps the photo's modified date (and a lossless turn can keep
+    // its size), but every rewrite of the file moves this one, so a changed photo never shows its old
+    // thumbnail.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        h.update(&m.ctime().to_le_bytes());
+        h.update(&m.ctime_nsec().to_le_bytes());
+    }
     h.finalize().to_hex()[..32].to_string()
 }
