@@ -1465,6 +1465,36 @@ impl Viewer {
                 ],
                 cmd,
             );
+            // "Colours: Black & white  Invert" and "Fewer: 256 16 8 4 2  Smooth" (colours).
+            row(
+                ui,
+                "Colours",
+                &[
+                    ("", "Black & white", "Greys only", Cmd::Edit(Edit::Grayscale)),
+                    ("", "Invert", "A negative: every colour turned into its opposite", Cmd::Edit(Edit::Invert)),
+                ],
+                cmd,
+            );
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(RichText::new("Fewer:").size(15.0))
+                    .on_hover_text("Fewer colours: keep only this many, picked to suit the picture");
+                let id = Id::unique("fewer-dither");
+                let mut dither = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(true);
+                for n in [256u16, 16, 8, 4, 2] {
+                    if ui
+                        .add(egui::Button::new(RichText::new(n.to_string()).size(14.0)))
+                        .on_hover_text(format!("{n} colours"))
+                        .clicked()
+                    {
+                        cmd.push(Cmd::Edit(Edit::Colours { count: n, dither }));
+                    }
+                }
+                ui.toggle_value(&mut dither, RichText::new("Smooth").size(14.0))
+                    .on_hover_text("Mix the colours in fine dots so gradients do not turn into bands (dithering)");
+                ui.data_mut(|d| d.insert_temp(id, dither));
+            });
+            ui.add_space(2.0);
             let picture: [(&str, &str, &str, Option<Cmd>); 7] = [
                 (icons::CROP, "Crop…", "X", Some(Cmd::Tool("crop"))),
                 (icons::RESIZE, "Resize…", "Cmd+R", Some(Cmd::Tool("resize"))),

@@ -12,6 +12,7 @@
 //! EXIF orientation tag instead of re-encoding; [`orientation_after`] gives the
 //! tag value for that (the app writes it with ExifTool).
 
+pub mod colours;
 pub mod geometry;
 pub mod jpegcrop;
 pub mod model3d;
@@ -56,6 +57,15 @@ pub enum Edit {
         h: u32,
         anchor: u8,
         color: [u8; 3],
+    },
+    /// Black and white (greys only).
+    Grayscale,
+    /// A negative: every colour turned into its opposite.
+    Invert,
+    /// At most `count` colours (2–256), `dither` = smooth gradients with dots.
+    Colours {
+        count: u16,
+        dither: bool,
     },
 }
 
@@ -151,6 +161,9 @@ pub fn apply(img: Image, e: Edit) -> Result<Image, String> {
         Edit::Resize { w, h } => resize(&img, w, h),
         Edit::Straighten { angle100 } => geometry::straighten(&img, f64::from(angle100) / 100.0),
         Edit::Canvas { w, h, anchor, color } => geometry::canvas(&img, w, h, anchor, color),
+        Edit::Grayscale => colours::grayscale(&img),
+        Edit::Invert => colours::invert(&img),
+        Edit::Colours { count, dither } => colours::fewer_colours(&img, count, dither),
         _ => unreachable!(),
     }
 }

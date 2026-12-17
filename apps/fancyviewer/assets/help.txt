@@ -14,6 +14,8 @@ Right-click files for copy, move, rename and delete. Almost everything can be un
 
 **The folder tree:** click the small arrow in front of a folder, or double-click its name, to open or close it. **Collapse all** at the top of the tree closes every open folder; the way to the folder you are in stays open. **A−** and **A+** next to it (or Cmd+− and Cmd+=) make all text smaller or bigger; the size is remembered.
 
+**Places** also lists drives while they are connected, each kind under its own heading: *USB drives and cards*, *Network* (shared folders from other computers), *Disk images* and *Other disks*.
+
 **Favourite folders:** open a folder and click ★ next to *Favourites* at the top of the tree, right-click a folder and choose *Add to favourites*, or press **Cmd+D**. Right-click a favourite to remove it or move it up and down.
 
 **The tree's width** follows the names shown in it, so the pictures get the rest of the window. Drag its right edge to set how wide it may get at most (narrower leaves long names cut off); double-click the edge to let it fit any name again.
@@ -50,6 +52,8 @@ The picture fills the screen. Move the mouse to an edge to open a panel:
 Edits happen in memory; the file is only written when you choose *Save as…*. If you leave a picture with changes, FancyViewer asks first.
 
 **Colour and light** (C): a live histogram at the top, then sections you can open and close. *Light* and *Colour* are sliders whose track shows what they do. *Colour balance* has three wheels: drag the dot of the shadows, midtones or highlights towards a colour. *Levels* has the histogram with markers for the black point, the midtones and the white point, and the output range below. *Curves* is a graph like in other photo editors, for all colours (RGB) or red, green and blue alone: click to add a point, drag it, double-click it to remove it. *Auto* sets brightness, contrast and colour for you. Double-click any slider, wheel or graph to reset it. Nothing changes in the file until you save.
+
+**Colours** (in the left panel): *Black & white* keeps only greys, *Invert* makes a negative, and *Fewer* keeps only 256, 16, 8, 4 or 2 colours, picked to suit the picture. With *Smooth* on, the colours are mixed in fine dots so gradients stay smooth; switch it off for flat areas of colour (a poster look). Each is one step that Cmd+Z undoes.
 
 **Crop** (X), **Resize** (Cmd+R), **Straighten** (T), **Retouch** (E: red eye, heal, clone, draw and text) and **Frame and watermark** (F).
 

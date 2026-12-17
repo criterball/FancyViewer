@@ -608,6 +608,26 @@ impl App {
             for (icon, name, path) in self.places.clone() {
                 self.tree_node(ui, icon, &name, &path, acts, false);
             }
+            // Plugged-in and connected drives, each kind under its own heading (only while there are any).
+            use fv_platform::VolumeKind as V;
+            for (title, icon, kinds) in [
+                ("USB drives and cards", icons::USB, &[V::Removable, V::Optical][..]),
+                ("Network", icons::NETWORK, &[V::Network][..]),
+                ("Disk images", icons::DISC, &[V::DiskImage][..]),
+                ("Other disks", icons::DRIVE, &[V::Fixed, V::Ram, V::Other][..]),
+            ] {
+                let these: Vec<fv_platform::Volume> =
+                    self.drives.iter().filter(|d| kinds.contains(&d.kind)).cloned().collect();
+                if these.is_empty() {
+                    continue;
+                }
+                ui.add_space(10.0);
+                ui.label(RichText::new(title).color(colors::MUTED));
+                for d in these {
+                    let name = if d.label.is_empty() { browse::shown(&d.path) } else { d.label.clone() };
+                    self.tree_node(ui, icon, &name, &d.path, acts, false);
+                }
+            }
         });
         self.tree_reveal = None;
         if collapse {

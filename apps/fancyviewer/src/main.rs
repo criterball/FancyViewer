@@ -134,6 +134,10 @@ struct App {
     last_scroll: (f32, f32),
     tree: HashMap<PathBuf, Vec<(String, PathBuf)>>,
     places: Vec<(&'static str, String, PathBuf)>,
+    /// Drives other than the start-up disk (USB sticks and cards, network shares, disk images), kept up to date
+    /// by a background thread every few seconds (a share that does not answer cannot freeze the window).
+    drives: Vec<fv_platform::Volume>,
+    drives_rx: Option<std::sync::mpsc::Receiver<Vec<fv_platform::Volume>>>,
     nav: Option<PathBuf>,
     viewer: Option<viewer::Viewer>,
     editor: editor::Editor,
@@ -234,6 +238,8 @@ impl App {
             last_scroll: (0.0, 0.0),
             tree: HashMap::new(),
             places,
+            drives: Vec::new(),
+            drives_rx: Some(watch_drives(cc.egui_ctx.clone())),
             nav: None,
             viewer: None,
             editor: editor::Editor::new(cc.egui_ctx.clone()),
@@ -646,6 +652,9 @@ impl eframe::App for App {
         }
         self.take_finished(&ctx);
         self.photos_answer();
+        if let Some(d) = self.drives_rx.as_ref().and_then(|rx| rx.try_iter().last()) {
+            self.drives = d;
+        }
         // Files sent by Finder (the last one is shown when several come at once).
         if let Some(p) = fv_platform::opened::take().pop() {
             self.open_path(&p);
@@ -793,6 +802,31 @@ fn style(ctx: &egui::Context) {
         s.visuals.selection.bg_fill = colors::ACCENT;
         s.visuals.override_text_color = Some(colors::TEXT);
     });
+}
+
+/// Look at the drives every 3 seconds; send the list when it changed.
+fn watch_drives(ctx: egui::Context) -> std::sync::mpsc::Receiver<Vec<fv_platform::Volume>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("drives".into())
+        .spawn(move || {
+            let mut last: Option<Vec<(PathBuf, fv_platform::VolumeKind)>> = None;
+            loop {
+                let now: Vec<fv_platform::Volume> =
+                    fv_platform::volumes().into_iter().filter(|v| v.path != Path::new("/")).collect();
+                let key: Vec<_> = now.iter().map(|v| (v.path.clone(), v.kind)).collect();
+                if last.as_ref() != Some(&key) {
+                    last = Some(key);
+                    if tx.send(now).is_err() {
+                        return;
+                    }
+                    ctx.request_repaint();
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+        })
+        .ok();
+    rx
 }
 
 fn main() -> eframe::Result {

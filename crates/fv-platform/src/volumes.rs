@@ -16,6 +16,8 @@ pub enum VolumeKind {
     Network,
     Optical,
     Ram,
+    /// A mounted disk image (.dmg, .iso).
+    DiskImage,
     Other,
 }
 
@@ -321,7 +323,9 @@ mod imp {
     use super::*;
 
     /// The start-up disk ("/") plus everything in /Volumes except the
-    /// symlink that points back to "/".
+    /// symlink that points back to "/". Network shares are told apart by the file system (no disk is asked
+    /// about them, so a share that does not answer cannot hold things up beyond `statfs`); for local volumes
+    /// macOS's disk tool says once whether it is a USB stick / card, a disk image or an internal disk.
     pub fn volumes() -> Vec<Volume> {
         let (total, free) = sizes(Path::new("/"));
         let mut out =
@@ -330,22 +334,87 @@ mod imp {
             let mut more: Vec<Volume> = rd
                 .flatten()
                 .filter(|e| e.file_type().map(|t| t.is_dir()).unwrap_or(false)) // symlinks report as symlink, not dir
+                .filter(|e| !e.file_name().to_string_lossy().starts_with('.')) // .timemachine and the like
                 .map(|e| {
                     let path = e.path();
                     let (total, free) = sizes(&path);
-                    Volume {
-                        label: e.file_name().to_string_lossy().into_owned(),
-                        path,
-                        kind: VolumeKind::Removable,
-                        total,
-                        free,
-                    }
+                    Volume { label: e.file_name().to_string_lossy().into_owned(), kind: kind_of(&path), path, total, free }
                 })
                 .collect();
             more.sort_by_key(|a| a.label.to_lowercase());
             out.extend(more);
         }
         out
+    }
+
+    /// File system name and whether it is local, from `statfs`.
+    fn fs_info(p: &Path) -> Option<(String, bool)> {
+        use std::ffi::{CStr, CString};
+        use std::os::unix::ffi::OsStrExt;
+        let c = CString::new(p.as_os_str().as_bytes()).ok()?;
+        // SAFETY: zeroed statfs is a valid out-buffer; `c` is NUL-terminated.
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statfs(c.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        // SAFETY: f_fstypename is a NUL-terminated C string inside the struct.
+        let name = unsafe { CStr::from_ptr(st.f_fstypename.as_ptr()) }.to_string_lossy().into_owned();
+        Some((name, st.f_flags & libc::MNT_LOCAL as u32 != 0))
+    }
+
+    fn kind_of(p: &Path) -> VolumeKind {
+        use std::collections::HashMap;
+        use std::sync::Mutex;
+        static SEEN: Mutex<Option<HashMap<PathBuf, VolumeKind>>> = Mutex::new(None);
+        let Some((fs, local)) = fs_info(p) else { return VolumeKind::Other };
+        if !local || matches!(fs.as_str(), "smbfs" | "afpfs" | "nfs" | "webdav" | "cifs" | "ftp") {
+            return VolumeKind::Network;
+        }
+        if let Some(k) = SEEN.lock().ok().and_then(|m| m.as_ref().and_then(|m| m.get(p).copied())) {
+            return k;
+        }
+        let k = ask_disk_tool(p);
+        if let Ok(mut m) = SEEN.lock() {
+            m.get_or_insert_with(HashMap::new).insert(p.to_path_buf(), k);
+        }
+        k
+    }
+
+    /// `diskutil info -plist`: a disk image, removable / external (USB stick, card, external disk), else fixed.
+    fn ask_disk_tool(p: &Path) -> VolumeKind {
+        let Ok(out) = std::process::Command::new("/usr/sbin/diskutil").arg("info").arg("-plist").arg(p).output() else {
+            return VolumeKind::Removable;
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        if plist_str(&text, "BusProtocol").as_deref() == Some("Disk Image")
+            || plist_str(&text, "VirtualOrPhysical").as_deref() == Some("Virtual") && plist_bool(&text, "Internal") != Some(true)
+        {
+            return VolumeKind::DiskImage;
+        }
+        if plist_bool(&text, "RemovableMediaOrExternalDevice") == Some(true) || plist_bool(&text, "Internal") == Some(false) {
+            return VolumeKind::Removable;
+        }
+        VolumeKind::Fixed
+    }
+
+    /// The value after `<key>name</key>` in a plist: `<true/>` / `<false/>`.
+    pub(super) fn plist_bool(text: &str, key: &str) -> Option<bool> {
+        let rest = &text[text.find(&format!("<key>{key}</key>"))? + key.len() + 11..];
+        let rest = rest.trim_start();
+        if rest.starts_with("<true/>") {
+            Some(true)
+        } else if rest.starts_with("<false/>") {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// The `<string>` value after `<key>name</key>`.
+    pub(super) fn plist_str(text: &str, key: &str) -> Option<String> {
+        let rest = &text[text.find(&format!("<key>{key}</key>"))? + key.len() + 11..];
+        let rest = rest.trim_start().strip_prefix("<string>")?;
+        Some(rest[..rest.find("</string>")?].to_string())
     }
 
     pub fn known_folders() -> Vec<KnownFolder> {
@@ -363,6 +432,16 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn disk_tool_answers_are_read() {
+        let t = "<dict>\n\t<key>BusProtocol</key>\n\t<string>USB</string>\n\t<key>Internal</key>\n\t<false/>\n</dict>";
+        assert_eq!(super::imp::plist_str(t, "BusProtocol").as_deref(), Some("USB"));
+        assert_eq!(super::imp::plist_bool(t, "Internal"), Some(false));
+        assert_eq!(super::imp::plist_bool(t, "Missing"), None);
+    }
+
     use super::*;
 
     #[test]
