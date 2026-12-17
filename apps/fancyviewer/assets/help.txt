@@ -1,7 +1,7 @@
 ## start | Getting started
 FancyViewer opens in the **File browser**: the folder tree on the left, the pictures of the open folder on the right as thumbnails. Double-click a picture (or press Enter) to see it full screen; Esc brings you back.
 
-- **Browse:** click a folder in the tree, or type in the path box at the top. Backspace goes up one folder.
+- **Browse:** click a folder in the tree, or type in the path box at the top. Cmd+↑ goes up one folder.
 - **View:** in the full-screen viewer, ← and → go to the previous and next picture, ↑ and ↓ to the previous and next folder.
 - **Edit:** move the mouse to the left edge of the screen for rotate, crop, resize, colour and light, retouch and more.
 
@@ -28,6 +28,8 @@ Right-click files for copy, move, rename and delete. Almost everything can be un
 
 **Animated GIF and WebP** play in the viewer; Space pauses and plays on.
 
+**3D models** for 3D printing and design (STL, 3MF, OBJ, PLY, glTF / GLB) get a thumbnail and open in the viewer: drag to turn the model, + and − zoom, 0 turns it back. The line at the bottom gives its size (in millimetres for STL and 3MF), the number of triangles and, for a print plate, how many objects it holds. Models are only shown, not edited. To keep the computer responsive, models with more than 2 million triangles (such as detailed 3D scans) or files over 300 MB are not shown.
+
 ## viewer | The full-screen viewer
 The picture fills the screen. Move the mouse to an edge to open a panel:
 
@@ -35,6 +37,8 @@ The picture fills the screen. Move the mouse to an edge to open a panel:
 - **right:** information (EXIF), with an Edit button
 - **top:** all pictures of the folder as a strip
 - **bottom:** previous / next and zoom
+
+**Deleting:** the Delete key (⌫) moves the picture on screen, or the pictures selected in the browser, to the Trash. FancyViewer asks first; tick *Don't ask me again* to skip the question from then on (*Settings → Deleting* turns it back on). Cmd+Z in the browser, or Put Back in the Trash, brings them back. Cmd+Option+⌫ deletes permanently and always asks.
 
 **Moving around:** ← → previous / next picture, Cmd+← Cmd+→ first / last picture of the folder, ↑ ↓ the previous / next folder beside this one (folders without pictures are skipped). The mouse wheel also goes to the next and previous picture.
 

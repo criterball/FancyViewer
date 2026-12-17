@@ -14,6 +14,7 @@
 
 pub mod geometry;
 pub mod jpegcrop;
+pub mod model3d;
 pub mod view;
 
 use craft_image_codecs as cc;
@@ -102,8 +103,11 @@ pub fn save_formats() -> [(Format, &'static str, &'static str); 4] {
 
 /// Open a photo and turn it upright (its EXIF orientation applied and reset to 1).
 pub fn open(path: &Path) -> Result<Photo, String> {
-    let bytes = std::fs::read(path).map_err(err)?;
     let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    if model3d::EXTENSIONS.contains(&ext.as_str()) {
+        return Err("3D models can be looked at and turned, but not edited.".into());
+    }
+    let bytes = std::fs::read(path).map_err(err)?;
     if matches!(ext.as_str(), "svg" | "svgz") {
         // A drawing has no pixels of its own: it is drawn at its size (at most 8192 across) for editing.
         return flat(view::decode_svg(&bytes, 8192)?);

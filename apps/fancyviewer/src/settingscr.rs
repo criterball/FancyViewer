@@ -49,6 +49,8 @@ pub struct AppPrefs {
     pub tree_max: f32,
     /// How the full-screen viewer first shows a picture.
     pub view_size: ViewSize,
+    /// Ask before moving files to the Trash with the Delete key (deleting permanently always asks).
+    pub ask_before_trash: bool,
     /// For each kind of file FancyViewer was made the default for: the app that had it before (to give back).
     pub previous_apps: std::collections::BTreeMap<String, String>,
 }
@@ -63,6 +65,7 @@ impl Default for AppPrefs {
             tree_max: 360.0,
             view_size: ViewSize::ShrinkOnly,
             previous_apps: Default::default(),
+            ask_before_trash: true,
         }
     }
 }
@@ -197,6 +200,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ui.add_space(12.0);
         viewing(app, ui);
         ui.add_space(12.0);
+        deleting(app, ui);
+        ui.add_space(12.0);
         crate::defaults::card(app, &mut s.open_with, ui);
         ui.add_space(12.0);
         thumbs(app, &mut s, ui, &ctx);
@@ -244,6 +249,26 @@ fn viewing(app: &mut App, ui: &mut egui::Ui) {
             app.app_prefs.view_size = v;
             crate::settings::save(&app.data_root, "app", &app.app_prefs);
         }
+    });
+}
+
+fn deleting(app: &mut App, ui: &mut egui::Ui) {
+    card(ui, |ui| {
+        ui.label(RichText::new("Deleting").font(bold(18.0)));
+        let mut ask = app.app_prefs.ask_before_trash;
+        if ui.checkbox(&mut ask, "Ask before moving pictures to the Trash").changed() {
+            app.app_prefs.ask_before_trash = ask;
+            crate::settings::save(&app.data_root, "app", &app.app_prefs);
+        }
+        ui.label(
+            RichText::new(
+                "The Delete key (⌫) moves the selected pictures, or the one on screen, to the Trash; Cmd+Z in the \
+                 browser or Put Back in the Trash brings them back. Deleting permanently (Cmd+Option+⌫) always \
+                 asks. In the Photos library, Photos itself asks.",
+            )
+            .color(colors::MUTED)
+            .small(),
+        );
     });
 }
 

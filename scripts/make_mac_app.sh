@@ -103,6 +103,20 @@ cat > "$APP/Contents/Info.plist" <<PLIST
       </array>
     </dict>
     <dict>
+      <key>CFBundleTypeName</key><string>3D model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>public.standard-tesselated-geometry-format</string>
+        <string>com.bambulab.3mf</string>
+        <string>public.geometry-definition-format</string>
+        <string>public.polygon-file-format</string>
+        <string>org.khronos.gltf</string>
+        <string>org.khronos.glb</string>
+      </array>
+    </dict>
+    <dict>
       <key>CFBundleTypeName</key><string>Video</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>LSHandlerRank</key><string>Alternate</string>

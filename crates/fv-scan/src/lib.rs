@@ -28,6 +28,8 @@ pub enum Format {
     Psd,
     /// SVG drawing (also gzip-compressed SVGZ).
     Svg,
+    /// A 3D model (STL, 3MF, OBJ, PLY, glTF / GLB), shown as a picture.
+    Model,
     /// Any other still picture the codec library reads (JPEG XL, JPEG 2000, TGA, EXR, DICOM …).
     Picture,
     Mp4,
@@ -58,6 +60,7 @@ impl Format {
             Cr3 => "cr3",
             Psd => "psd",
             Svg => "svg",
+            Model => "model",
             Picture => "picture",
             Mp4 => "mp4",
             Mov => "mov",
@@ -76,7 +79,7 @@ impl Format {
     /// Inverse of [`Format::name`].
     pub fn from_name(n: &str) -> Format {
         use Format::*;
-        [Jpeg, Png, Gif, Bmp, Webp, Tiff, Heif, Avif, Cr3, Psd, Svg, Picture, Mp4, Mov, ThreeGp, Avi, Mkv, Wmv, MpegPs, MpegTs, Xmp, Json]
+        [Jpeg, Png, Gif, Bmp, Webp, Tiff, Heif, Avif, Cr3, Psd, Svg, Model, Picture, Mp4, Mov, ThreeGp, Avi, Mkv, Wmv, MpegPs, MpegTs, Xmp, Json]
             .into_iter()
             .find(|f| f.name() == n)
             .unwrap_or(Unknown)
@@ -85,7 +88,7 @@ impl Format {
     pub fn kind(self) -> MediaKind {
         use Format::*;
         match self {
-            Jpeg | Png | Gif | Bmp | Webp | Tiff | Heif | Avif | Cr3 | Psd | Svg | Picture => MediaKind::Image,
+            Jpeg | Png | Gif | Bmp | Webp | Tiff | Heif | Avif | Cr3 | Psd | Svg | Model | Picture => MediaKind::Image,
             Mp4 | Mov | ThreeGp | Avi | Mkv | Wmv | MpegPs | MpegTs => MediaKind::Video,
             Xmp | Json => MediaKind::Sidecar,
             Unknown => MediaKind::Unknown,
@@ -167,6 +170,10 @@ pub fn sniff(head: &[u8], ext: &str) -> Format {
     if matches!(ext, "svg" | "svgz") && (text.starts_with(b"<") || at(0, &[0x1F, 0x8B])) {
         return Format::Svg;
     }
+    // 3D models are known by their name (text formats and binary STL have no signature).
+    if matches!(ext, "stl" | "3mf" | "obj" | "ply" | "gltf" | "glb") {
+        return Format::Model;
+    }
     // Everything else the codec library recognises. TGA has no signature, so a file is only taken
     // for one when it is named like one.
     match craft_image_codecs::detect(h) {
@@ -240,6 +247,7 @@ fn ext_matches(format: Format, ext: &str) -> bool {
         Cr3 => &["cr3"],
         Psd => &["psd", "psb"],
         Svg => &["svg", "svgz"],
+        Model => &["stl", "3mf", "obj", "ply", "gltf", "glb"],
         Picture => return true,
         Mp4 => &["mp4", "m4v", "mov", "insv", "lrv"],
         Mov => &["mov", "qt", "mp4"],

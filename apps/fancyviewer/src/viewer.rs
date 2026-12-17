@@ -73,6 +73,8 @@ enum Cmd {
     Rate(u8),
     Tag,
     Histo,
+    /// ⌫ / Delete: this picture to the Trash.
+    Trash,
 }
 
 pub struct Viewer {
@@ -104,6 +106,10 @@ pub struct Viewer {
     tool_h: f32,
     /// ↑ / ↓ asked for the previous / next folder; the app carries it out (it owns the folder listing).
     pub folder_step: Option<isize>,
+    /// The picture to move to the Trash, confirmed; the app carries it out and shows the next one.
+    pub trash: Option<PathBuf>,
+    /// The question "Move … to the Trash?" is open for this picture (and "don't ask again" is ticked).
+    ask_trash: Option<(PathBuf, bool)>,
 }
 
 type RateJob = (PathBuf, u8, std::sync::mpsc::Receiver<Result<fv_app::rating::RatingReport, String>>);
@@ -147,6 +153,8 @@ impl Viewer {
             left_h: 0.0,
             tool_h: 0.0,
             folder_step: None,
+            trash: None,
+            ask_trash: None,
         }
     }
 
@@ -211,6 +219,7 @@ impl Viewer {
         app.editor.close();
         app.player = None;
         app.anim = None;
+        app.turner = None;
         if !self.was_fullscreen && std::env::var_os("FANCYVIEWER_DRIVE").is_none() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
         }
@@ -358,7 +367,8 @@ impl Viewer {
         ctx.input(|i| {
             use egui::Key::*;
             esc = i.key_pressed(Escape);
-            if typing || self.ask.is_some() || self.wall.is_some() || self.printdlg.is_some() {
+            if typing || self.ask.is_some() || self.ask_trash.is_some() || self.wall.is_some() || self.printdlg.is_some()
+            {
                 return;
             }
             let (shift, ctrl) = (i.modifiers.shift, i.modifiers.command);
@@ -369,8 +379,14 @@ impl Viewer {
                 } else if i.key_pressed(PageDown) || i.key_pressed(Space) {
                     nav = Some(Nav::By(1));
                 }
-                if i.key_pressed(PageUp) || i.key_pressed(Backspace) {
+                if i.key_pressed(PageUp) {
                     nav = Some(Nav::By(-1));
+                }
+                // ⌫ (the Mac's Delete key) or the forward Delete key: this picture to the Trash.
+                if crate::pressed(i, Backspace).is_some_and(|m| m.is_none() || m.command)
+                    || crate::pressed(i, Delete).is_some_and(|m| m.is_none())
+                {
+                    cmd.push(Cmd::Trash);
                 }
                 // ← / → previous / next; with Cmd the first / last (Mac keyboards often have no Home / End).
                 // ↑ / ↓ the previous / next folder. The modifiers come from the key press itself.
@@ -488,6 +504,8 @@ impl Viewer {
         if esc {
             if self.ask.is_some() {
                 self.ask = None;
+            } else if self.ask_trash.is_some() {
+                self.ask_trash = None;
             } else if self.wall.is_some() || self.printdlg.is_some() {
                 // The dialog closes itself.
             } else if tool_open {
@@ -506,6 +524,17 @@ impl Viewer {
         }
         if let Some(n) = nav {
             cmd.push(Cmd::Nav(n));
+        }
+
+        // A 3D model: the zoom keys and "fit" change the model's own view (it is drawn again, sharp).
+        let is_model = !is_video && crate::turn::Turner::is_model(&entry.ext);
+        if is_model && let Some(t) = app.turner.as_mut().filter(|t| t.path == entry.path) {
+            if let Some(z) = zoom_by.take() {
+                t.zoom(z);
+            }
+            if fit || real {
+                t.reset();
+            }
         }
 
         // ---------- the current picture (the edit preview while editing) ----------
@@ -551,6 +580,20 @@ impl Viewer {
             app.anim = None;
         }
         let anim_tex = app.anim.as_mut().and_then(|a| a.frame(&ctx));
+        if is_model {
+            if app.turner.as_ref().is_none_or(|t| t.path != entry.path) {
+                app.turner = Some(crate::turn::Turner::open(&entry.path, &ctx));
+            }
+        } else {
+            app.turner = None;
+        }
+        let model_px = {
+            let s = screen.size() * ctx.pixels_per_point();
+            [s.x.max(1.0) as u32, s.y.max(1.0) as u32]
+        };
+        let dragging = ctx.input(|i| i.pointer.is_decidedly_dragging());
+        let model_tex = app.turner.as_mut().and_then(|t| t.frame(&ctx, model_px, dragging));
+        let model_error = app.turner.as_ref().and_then(|t| t.error.clone());
         let video_tex = app.player.as_ref().and_then(|p| p.tex.clone());
         let (tex, original, failed, sharp) = if let Some(t) = video_tex {
             let o = app.player.as_ref().and_then(|p| p.info.as_ref()).map(|i| (i.width, i.height));
@@ -558,6 +601,9 @@ impl Viewer {
         } else if let Some(t) = edit_tex {
             let o = app.editor.state.as_ref().map(|s| (s.out_width, s.out_height));
             (Some(t), o, None, true)
+        } else if is_model {
+            // Drawn at the screen's size: the texture pixels stand for the full drawing size.
+            (model_tex, Some((model_px[0], model_px[1])), model_error, true)
         } else if let Some(t) = anim_tex {
             let o = match app.textures.get(&full_key) {
                 Some(Tex::Ready(_, o)) => *o,
@@ -646,8 +692,15 @@ impl Viewer {
             // Fitted: holding the left button shows the magnifier instead of moving the photo. A picture that
             // opened at real size (setting) is not fitted: dragging moves it.
             let fitted = self.scale.is_none() && pref != ViewSize::Real;
-            let magnifier = fitted && !tool_open && !is_video && !over_panel;
-            if resp.dragged() && !over_panel && !cropping && !magnifier {
+            let magnifier = fitted && !tool_open && !is_video && !is_model && !over_panel;
+            if is_model {
+                if resp.dragged() && !over_panel {
+                    if let Some(tr) = app.turner.as_mut() {
+                        tr.turn(resp.drag_delta());
+                    }
+                    ctx.request_repaint();
+                }
+            } else if resp.dragged() && !over_panel && !cropping && !magnifier {
                 self.pan += resp.drag_delta();
                 self.scale.get_or_insert(scale);
             }
@@ -677,6 +730,15 @@ impl Viewer {
                 paint_lens(ui.painter(), hi, rect, p, f);
             }
             pct_text = if sharp { format!("{:.0} %", scale / real_scale * 100.0) } else { "preview".into() };
+            if let Some(about) = app.turner.as_ref().filter(|_| is_model).and_then(|t| t.about()) {
+                ui.painter().text(
+                    pos2(screen.center().x, screen.max.y - 46.0),
+                    Align2::CENTER_BOTTOM,
+                    about,
+                    FontId::proportional(14.0),
+                    colors::MUTED,
+                );
+            }
         } else {
             let msg = failed.unwrap_or_else(|| "Loading…".into());
             ui.painter().text(area.center(), Align2::CENTER_CENTER, msg, FontId::proportional(20.0), colors::MUTED);
@@ -844,6 +906,15 @@ impl Viewer {
                     app.start_slideshow(self.index);
                 }
                 Cmd::Histo => self.show_hist = !self.show_hist,
+                Cmd::Trash if editing && app.editor.dirty() => {
+                    self.say("This photo has unsaved changes: save or cancel them first.")
+                }
+                // The Photos library: Photos itself deletes (it asks, and keeps them in Recently Deleted).
+                Cmd::Trash if fv_app::fileops::in_photos_library(&entry.path) => {
+                    app.photos_delete(vec![entry.path.clone()], &ctx)
+                }
+                Cmd::Trash if app.app_prefs.ask_before_trash => self.ask_trash = Some((entry.path.clone(), false)),
+                Cmd::Trash => self.trash = Some(entry.path.clone()),
                 Cmd::Tag => {
                     let on = !app.marks.tagged(&entry.path);
                     match app.marks.set_tagged(std::slice::from_ref(&entry.path), on) {
@@ -1003,6 +1074,49 @@ impl Viewer {
                     }
                 }
                 Some(_) => self.ask = None,
+                None => {}
+            }
+        }
+
+        // ---------- "Move to the Trash?" ----------
+        if let Some((path, mut dont_ask)) = self.ask_trash.clone() {
+            let mut answer = None;
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            egui::Modal::new(Id::unique("trash-ask")).show(&ctx, |ui| {
+                ui.set_width(440.0);
+                ui.label(RichText::new(format!("{}  Move “{name}” to the Trash?", icons::TRASH)).font(bold(18.0)));
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new("It can be brought back: Cmd+Z in the browser, or Put Back in the Trash.")
+                        .color(colors::MUTED),
+                );
+                ui.add_space(6.0);
+                ui.checkbox(&mut dont_ask, "Don't ask me again (Settings → Deleting turns the question back on)");
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if ui.button("No").clicked() {
+                        answer = Some(false);
+                    }
+                    let yes = ui.add(
+                        egui::Button::new(RichText::new("Yes, move to the Trash").color(Color32::WHITE))
+                            .fill(colors::ACCENT),
+                    );
+                    if yes.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        answer = Some(true);
+                    }
+                });
+            });
+            self.ask_trash = Some((path.clone(), dont_ask));
+            match answer {
+                Some(true) => {
+                    if dont_ask {
+                        app.app_prefs.ask_before_trash = false;
+                        crate::settings::save(&app.data_root, "app", &app.app_prefs);
+                    }
+                    self.ask_trash = None;
+                    self.trash = Some(path);
+                }
+                Some(false) => self.ask_trash = None,
                 None => {}
             }
         }

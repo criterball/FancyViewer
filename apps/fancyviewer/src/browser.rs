@@ -4,8 +4,8 @@
 //! delete permanently, remove photo information) with a progress card and Stop, and the old shortcut keys.
 //! The view, sort, favourites and the last folder are remembered in `FancyViewerData\settings\browser.json`.
 //!
-//! Keys: arrows / Home / End (Shift extends) · Enter open · Backspace or Alt+↑ up · Option+← / Option+→ back /
-//! forward · Ctrl+A all · F2 rename · Del Trash · Shift+Del delete permanently · F8 or Ctrl+Shift+N new
+//! Keys: arrows / Home / End (Shift extends) · Enter open · Cmd+↑ or Alt+↑ up · Option+← / Option+→ back /
+//! forward · Ctrl+A all · F2 rename · ⌫ / Del Trash · Shift+Del delete permanently · F8 or Ctrl+Shift+N new
 //! folder · Ctrl+C / Ctrl+X / Ctrl+V copy, cut, paste · F5 refresh · Ctrl+D favourite · Ctrl+P print ·
 //! S slideshow · Ctrl+Z undo · 1–5 stars (0 removes them; written into the photo; Ctrl+1–4 open the tools) · Q tag · P compare 2–4
 //! side by side.
@@ -332,7 +332,7 @@ impl App {
                     }
                     if ui
                         .add_enabled(self.parent().is_some(), egui::Button::new(format!("{}  Up", icons::UP)))
-                        .on_hover_text("Backspace")
+                        .on_hover_text("Cmd+↑")
                         .clicked()
                         && let Some(p) = self.parent()
                     {
@@ -1330,7 +1330,7 @@ impl App {
         {
             acts.push(Act::Open(i));
         }
-        if (p(Key::Backspace).is_some_and(|m| m.is_none()) || p(Key::ArrowUp).is_some_and(|m| m.alt))
+        if p(Key::ArrowUp).is_some_and(|m| m.alt || m.command)
             && let Some(par) = self.parent()
         {
             acts.push(Act::Navigate(par));
@@ -1354,8 +1354,8 @@ impl App {
         if let Some(m) = p(Key::Delete) {
             acts.push(Act::Delete(m.shift));
         }
-        // The Finder's keys: Cmd+Backspace to the Trash, Cmd+Option+Backspace permanently (asks first).
-        if let Some(m) = p(Key::Backspace).filter(|m| m.command) {
+        // ⌫ (the Mac's Delete key) or Cmd+⌫ to the Trash; Cmd+Option+⌫ permanently (asks first).
+        if let Some(m) = p(Key::Backspace).filter(|m| m.is_none() || m.command) {
             acts.push(Act::Delete(m.alt));
         }
         if p(Key::F8).is_some() || p(Key::N).is_some_and(|m| m.command && m.shift) {
@@ -1498,7 +1498,12 @@ impl App {
                 let items: Vec<PathBuf> = self.picked_entries().into_iter().map(|e| e.path).collect();
                 if !items.is_empty() {
                     let bin = fv_platform::recycle_bin(&items[0]);
-                    self.dialog = Some(Dialog::Delete { items, permanent: permanent || !bin.available });
+                    let permanent = permanent || !bin.available;
+                    if !permanent && !self.app_prefs.ask_before_trash {
+                        self.trash_now(items, ctx);
+                    } else {
+                        self.dialog = Some(Dialog::Delete { items, permanent });
+                    }
                 }
             }
             Act::Strip(what) => {
@@ -1713,6 +1718,14 @@ impl App {
         }
     }
 
+    /// Move these files to the Trash now (no question), as a job with progress; Cmd+Z brings them back.
+    pub(crate) fn trash_now(&mut self, items: Vec<PathBuf>, ctx: &egui::Context) {
+        let n = items.len();
+        self.spawn_job(format!("Moving {n} item(s) to the Trash…"), false, ctx, move |_tx| {
+            fileops::delete(&items, false).map(|r| report("Moved to the Trash:", &r))
+        });
+    }
+
     pub(crate) fn open_entry(&mut self, i: usize) {
         let Some(e) = self.listing.as_ref().and_then(|l| l.entries.get(i)).cloned() else { return };
         if e.kind == Kind::Folder {
@@ -1904,6 +1917,7 @@ impl App {
             Dialog::Delete { items, permanent } => {
                 let (items, permanent) = (items.clone(), *permanent);
                 let mut ok = false;
+                let mut dont_ask = false;
                 egui::Modal::new(Id::unique("delete-dlg")).show(ctx, |ui| {
                     ui.set_width(460.0);
                     let n = items.len();
@@ -1931,6 +1945,12 @@ impl App {
                             RichText::new(format!("{}  Move {what} to the Trash?", icons::TRASH)).font(bold(18.0)),
                         );
                         ui.label(RichText::new("Cmd+Z (or the Trash) brings them back.").color(colors::MUTED));
+                        ui.add_space(4.0);
+                        let id = Id::unique("delete-dont-ask");
+                        let mut v = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+                        ui.checkbox(&mut v, "Don't ask me again (Settings → Deleting turns the question back on)");
+                        ui.data_mut(|d| d.insert_temp(id, v));
+                        dont_ask = v;
                     }
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
@@ -1950,6 +1970,10 @@ impl App {
                 if ok {
                     run = Some(Box::new(move |app: &mut App, ctx| {
                         app.dialog = None;
+                        if dont_ask && !permanent {
+                            app.app_prefs.ask_before_trash = false;
+                            crate::settings::save(&app.data_root, "app", &app.app_prefs);
+                        }
                         let n = items.len();
                         let label = if permanent {
                             format!("Deleting {n} item(s) permanently…")

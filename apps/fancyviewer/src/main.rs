@@ -7,6 +7,7 @@
 
 mod anim;
 mod batchdlg;
+mod turn;
 mod defaults;
 mod browse;
 mod browser;
@@ -148,6 +149,8 @@ struct App {
     player: Option<player::Player>,
     /// The animated GIF / WebP playing in the viewer.
     anim: Option<anim::Anim>,
+    /// The 3D model shown in the viewer (turned by dragging).
+    turner: Option<turn::Turner>,
     slideshow: Option<slideshow::Slideshow>,
     /// Compare 2–4 pictures side by side (P).
     compare: Option<compare::Compare>,
@@ -240,6 +243,7 @@ impl App {
             driver: drive::Driver::from_env(),
             player: None,
             anim: None,
+            turner: None,
             slideshow: None,
             compare: None,
             marks: marks::Marks::new(&data.root),
@@ -379,6 +383,37 @@ impl App {
                 self.viewer = None;
             }
             Err(e) => self.error = Some(e),
+        }
+    }
+
+    /// ⌫ in the viewer, confirmed: the picture goes to the Trash and the next one is shown (the one before
+    /// when it was the last; back to the browser when none is left).
+    fn viewer_trash(&mut self, mut v: viewer::Viewer, path: PathBuf) {
+        if let Err(e) = fv_app::fileops::delete(std::slice::from_ref(&path), false) {
+            v.tell(format!("Could not move it to the Trash: {e}"));
+            self.viewer = Some(v);
+            return;
+        }
+        self.forget_pictures(&path);
+        self.reload_listing(None);
+        let shown: Vec<usize> = self
+            .listing
+            .as_ref()
+            .map(|l| l.entries.iter().enumerate().filter(|(_, e)| e.kind.viewable()).map(|(i, _)| i).collect())
+            .unwrap_or_default();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match shown.iter().copied().find(|&i| i >= v.index).or(shown.last().copied()) {
+            Some(i) => {
+                v.index = i;
+                v.tell(format!("“{name}” moved to the Trash (Cmd+Z in the browser brings it back)."));
+                self.viewer = Some(v);
+            }
+            None => {
+                self.note = Some((
+                    format!("“{name}” moved to the Trash. There are no more pictures in this folder."),
+                    std::time::Instant::now(),
+                ));
+            }
         }
     }
 
@@ -660,9 +695,11 @@ impl eframe::App for App {
             let keep = v.as_mut().is_some_and(|v| v.show(ui, self));
             if keep {
                 let step = v.as_mut().and_then(|v| v.folder_step.take());
-                match (v, step) {
-                    (Some(v), Some(by)) => self.viewer_folder_step(v, by),
-                    (v, _) => self.viewer = v,
+                let trash = v.as_mut().and_then(|v| v.trash.take());
+                match (v, step, trash) {
+                    (Some(v), _, Some(p)) => self.viewer_trash(v, p),
+                    (Some(v), Some(by), _) => self.viewer_folder_step(v, by),
+                    (v, _, _) => self.viewer = v,
                 }
             } else if let Some(v) = v {
                 self.selected = Some(v.index);

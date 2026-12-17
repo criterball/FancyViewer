@@ -739,10 +739,10 @@ pub fn delete(items: &[PathBuf], permanent: bool) -> Res<OpReport> {
         }
     } else {
         let at = crate::now_unix();
-        trash::delete_all(items).map_err(|e| format!("Could not move to the Recycle Bin: {e}"))?;
+        trash::delete_all(items).map_err(|e| format!("Could not move to the Trash: {e}"))?;
         rep.done = items.len();
         push(Op {
-            label: format!("Delete {} item(s) to the Recycle Bin", items.len()),
+            label: format!("Move {} item(s) to the Trash", items.len()),
             undo: Undo::Trashed { items: items.to_vec(), at },
         });
     }

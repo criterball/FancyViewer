@@ -141,6 +141,11 @@ pub fn load(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, 
         Format::Picture => return whole(path, max_side),
         Format::Psd => return read_with(path, max_side, fv_image::view::decode_psd),
         Format::Svg => return read_with(path, max_side, fv_image::view::decode_svg),
+        // 3D models: refused by size before anything is read (see fv_image::model3d for the limits).
+        Format::Model if std::fs::metadata(path)?.len() > fv_image::model3d::MAX_FILE => {
+            return Err(ThumbError::Unsupported("a 3D file this large"));
+        }
+        Format::Model => return read_with(path, max_side, fv_image::model3d::picture),
         // RAW without a big preview, or HEIC without FFmpeg: the embedded thumbnail if present.
         Format::Tiff | Format::Heif | Format::Avif | Format::Cr3 => match embedded {
             Some(j) => decode_limited(ImageReader::new(Cursor::new(j)))?,

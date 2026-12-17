@@ -34,6 +34,8 @@ pub fn kind_of(ext: &str) -> Kind {
         | "pbm" | "pgm" | "ppm" | "pnm" | "pam" | "pfm" | "pcx" | "dds" | "iff" | "ilbm" | "lbm" | "xpm" | "exr"
         | "hdr" | "dpx" | "cin" | "fits" | "fit" | "fts" | "dcm" | "dicom" | "ras" | "sun" | "sgi" | "rgb" | "rgba"
         | "bw" | "psd" | "psb" | "svg" | "svgz" => Kind::Image,
+        // 3D models, shown as pictures that can be turned.
+        "stl" | "3mf" | "obj" | "ply" | "gltf" | "glb" => Kind::Image,
         "cr2" | "cr3" | "crw" | "nef" | "nrw" | "dng" | "arw" | "srf" | "sr2" | "orf" | "pef" | "rw2" | "raf"
         | "3fr" | "erf" | "kdc" | "mrw" | "srw" | "x3f" | "rwl" | "iiq" => Kind::Raw,
         "mp4" | "m4v" | "mov" | "qt" | "3gp" | "3g2" | "avi" | "mkv" | "wmv" | "asf" | "mpg" | "mpeg" | "vob"
