@@ -145,6 +145,40 @@ impl Session {
         &self.path
     }
 
+    /// A close-up at 100 %: the `w` × `h` pixels of the picture around (`cx`, `cy`) (0..1 across and down),
+    /// as it is without Colour and light ("before") and with it ("after") — or, when `mask`, where the
+    /// sharpening reaches (white) and where Masking holds it back (black).
+    pub fn closeup(&self, cx: f64, cy: f64, w: u32, h: u32, mask: bool) -> Res<(image::RgbaImage, image::RgbaImage)> {
+        let (iw, ih) = self.current.dimensions();
+        let (w, h) = (w.clamp(1, iw), h.clamp(1, ih));
+        let x = ((cx.clamp(0.0, 1.0) * f64::from(iw)) as i64 - i64::from(w / 2)).clamp(0, i64::from(iw - w)) as u32;
+        let y = ((cy.clamp(0.0, 1.0) * f64::from(ih)) as i64 - i64::from(h / 2)).clamp(0, i64::from(ih - h)) as u32;
+        // A margin around it, so blurring and sharpening near its edges see the pixels next to them.
+        const M: u32 = 40;
+        let (x0, y0) = (x.saturating_sub(M), y.saturating_sub(M));
+        let (x1, y1) = ((x + w + M).min(iw), (y + h + M).min(ih));
+        let part = fv_image::crop(&self.current, x0, y0, x1 - x0, y1 - y0)?;
+        let rgba = |img: &fv_image::Image| -> Res<image::RgbaImage> {
+            let (pw, ph) = img.dimensions();
+            let d = img.converted(fv_image::ChannelLayout::Rgba, fv_image::SampleType::U8).data().to_vec();
+            let full = image::RgbaImage::from_raw(pw, ph, d).ok_or("bad buffer")?;
+            Ok(image::imageops::crop_imm(&full, x - x0, y - y0, w, h).to_image())
+        };
+        let before = rgba(&part)?;
+        let after = if mask {
+            let (pw, ph) = part.dimensions();
+            let g = fv_adjust::sharpen_mask(&part, &self.adjust);
+            let full = image::RgbaImage::from_fn(pw, ph, |px, py| {
+                let v = g[(py * pw + px) as usize];
+                image::Rgba([v, v, v, 255])
+            });
+            image::imageops::crop_imm(&full, x - x0, y - y0, w, h).to_image()
+        } else {
+            rgba(&fv_adjust::render_part(&part, &self.adjust, iw.max(ih))?)?
+        };
+        Ok((before, after))
+    }
+
     fn has_effects(&self) -> bool {
         !self.effects.is_none(self.layer.is_some())
     }

@@ -31,6 +31,14 @@ pub enum Req {
         /// File name (with extension) for a copy; `None` = the usual "_edited" name.
         name: Option<String>,
     },
+    /// A close-up at 100 % for the Detail section (spot 0..1, size in pixels, the sharpening mask instead).
+    Closeup {
+        cx: f64,
+        cy: f64,
+        w: u32,
+        h: u32,
+        mask: bool,
+    },
     /// Cut the JPEG file itself into a new file (no re-compression), upright pixels.
     LosslessCrop {
         x: u32,
@@ -42,6 +50,7 @@ pub enum Req {
 }
 
 enum Reply {
+    Closeup(image::RgbaImage, image::RgbaImage),
     Cropped(fv_app::privacy::Cropped),
     State { state: Box<EditState>, preview: Option<image::RgbImage> },
     Auto(Box<fv_adjust::Adjust>),
@@ -125,6 +134,31 @@ pub struct Editor {
     pub tool_h: f32,
     /// "That name is taken: overwrite or save with a new name?" is open.
     save_ask: Option<SaveAsk>,
+    /// The 100 % close-up of the Detail section.
+    closeup: Closeup,
+}
+
+/// What a close-up was made for: spot (in millionths), mask view, picture version, box size.
+type CloseupKey = ((u64, u64), bool, u64, [u32; 2]);
+
+/// The close-up box in Colour and light → Detail: which spot, what was last asked for, the two pictures.
+pub struct Closeup {
+    /// Centre of the close-up in the picture, 0..1 across and down.
+    spot: (f64, f64),
+    /// The Detail section is open (drawn this frame).
+    open: bool,
+    /// The Masking slider is being dragged: show the mask instead of the "after" half.
+    mask: bool,
+    /// Size of the box in screen pixels (= picture pixels at 100 %).
+    px: [u32; 2],
+    asked: Option<CloseupKey>,
+    tex: Option<(egui::TextureHandle, egui::TextureHandle)>,
+}
+
+impl Default for Closeup {
+    fn default() -> Self {
+        Closeup { spot: (0.5, 0.5), open: false, mask: false, px: [0, 0], asked: None, tex: None }
+    }
 }
 
 struct SaveAsk {
@@ -159,6 +193,7 @@ impl Editor {
             curve_chan: Default::default(),
             tool_h: 0.0,
             save_ask: None,
+            closeup: Closeup::default(),
         }
     }
 
@@ -254,6 +289,13 @@ impl Editor {
                         **cur = (*a).clone();
                     }
                     self.send(Req::Adjust(a));
+                }
+                Reply::Closeup(a, b) => {
+                    let tex = |name: &str, i: &image::RgbaImage| {
+                        let ci = egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], i.as_raw());
+                        ctx.load_texture(name, ci, egui::TextureOptions::NEAREST)
+                    };
+                    self.closeup.tex = Some((tex("closeup-before", &a), tex("closeup-after", &b)));
                 }
                 Reply::Saved(s) => self.events.push(Event::Saved(s)),
                 Reply::Cropped(c) => self.events.push(Event::Cropped(c)),
@@ -423,6 +465,45 @@ impl Editor {
 
     pub fn save(&mut self, mode: SaveMode, format: &str, opts: fv_image::SaveOptions, name: Option<String>) {
         self.send(Req::Save { mode, format: format.into(), opts, name });
+    }
+
+    /// Ask for a new close-up when the spot, the mask view, the picture or the box size changed (only while the
+    /// Detail section is open; the answer comes with `poll`).
+    fn ask_closeup(&mut self) {
+        let cu = &self.closeup;
+        if !cu.open || !matches!(self.tool, Tool::Adjust { .. }) || cu.px[0] == 0 {
+            return;
+        }
+        let Some(version) = self.state.as_ref().map(|s| s.version) else { return };
+        let spot = ((cu.spot.0 * 1e6) as u64, (cu.spot.1 * 1e6) as u64);
+        let want = (spot, cu.mask, version, cu.px);
+        if cu.asked == Some(want) {
+            return;
+        }
+        let (cx, cy, w, h, mask) = (cu.spot.0, cu.spot.1, cu.px[0], cu.px[1], cu.mask);
+        self.closeup.asked = Some(want);
+        self.send(Req::Closeup { cx, cy, w, h, mask });
+    }
+
+    /// While the Detail section is open, the close-up's spot is marked on the picture, and a click on the
+    /// picture moves it there.
+    pub fn closeup_overlay(&mut self, ui: &egui::Ui, pic: Rect, resp: &egui::Response) {
+        if !self.closeup.open || !matches!(self.tool, Tool::Adjust { .. }) {
+            return;
+        }
+        let Some(s) = &self.state else { return };
+        if resp.clicked()
+            && let Some(p) = ui.ctx().input(|i| i.pointer.interact_pos()).filter(|p| pic.contains(*p))
+        {
+            self.closeup.spot = (f64::from((p.x - pic.min.x) / pic.width()), f64::from((p.y - pic.min.y) / pic.height()));
+        }
+        // The part shown in the close-up, outlined on the picture.
+        let (bw, bh) = (self.closeup.px[0] as f32 / s.width.max(1) as f32, self.closeup.px[1] as f32 / s.height.max(1) as f32);
+        let size = vec2(pic.width() * bw.min(1.0), pic.height() * bh.min(1.0));
+        let c = pic.min + vec2(pic.width() * self.closeup.spot.0 as f32, pic.height() * self.closeup.spot.1 as f32);
+        let r = Rect::from_center_size(c, size.max(vec2(6.0, 6.0)));
+        let r = r.translate(vec2((pic.min.x - r.min.x).max(0.0) - (r.max.x - pic.max.x).max(0.0), (pic.min.y - r.min.y).max(0.0) - (r.max.y - pic.max.y).max(0.0)));
+        ui.painter().rect_stroke(r, 2.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Outside);
     }
 
     /// "“name” already exists": overwrite it (the picture being edited only; it is kept for Undo), save with a
@@ -639,6 +720,7 @@ impl Editor {
         let lossless_ok = self.can_crop_losslessly();
         let mut action: Option<Act> = None;
         self.save_question(ui.ctx());
+        self.ask_closeup();
         let out = egui::ScrollArea::vertical().id_salt("tool").show(ui, |ui| {
             ui.spacing_mut().slider_width = 170.0;
             match &mut self.tool {
@@ -867,7 +949,13 @@ impl Editor {
                         sliders(ui, &mut t, "Curve", controls);
                     });
                     section(ui, "Presence", false, &mut |ui| sliders(ui, &mut t, "Presence", controls));
-                    section(ui, "Detail", false, &mut |ui| sliders(ui, &mut t, "Detail", controls));
+                    let cu = &mut self.closeup;
+                    cu.open = false;
+                    section(ui, "Detail", false, &mut |ui| {
+                        cu.open = true;
+                        closeup_box(ui, cu);
+                        cu.mask = detail(ui, &mut t, controls);
+                    });
                     if t != **a {
                         **a = t;
                         action = Some(Act::AdjustNow);
@@ -1426,6 +1514,150 @@ fn swatch(ui: &mut egui::Ui, target: &mut [u8; 3], c: [u8; 3]) {
     }
 }
 
+/// Ready-made strengths for the Detail section: (name, values of the keys in order).
+const SHARPEN_KEYS: [&str; 4] = ["sharpenAmount", "sharpenRadius", "sharpenDetail", "sharpenMasking"];
+const SHARPEN: [(&str, [f64; 4]); 4] = [
+    ("Off", [0.0, 1.0, 25.0, 0.0]),
+    ("Low", [40.0, 1.0, 25.0, 0.0]),
+    ("Medium", [70.0, 1.0, 30.0, 10.0]),
+    ("Strong", [110.0, 1.2, 40.0, 20.0]),
+];
+const NOISE_KEYS: [&str; 3] = ["nrLuminance", "nrColor", "blur"];
+const NOISE: [(&str, [f64; 3]); 4] =
+    [("Off", [0.0, 0.0, 0.0]), ("Low", [15.0, 15.0, 0.0]), ("Medium", [35.0, 25.0, 0.0]), ("Strong", [60.0, 40.0, 0.0])];
+
+/// "Detail" in Colour and light: a Sharpen and a Noise group, each with Off / Low / Medium / Strong and its
+/// fine sliders under "More".
+fn detail(ui: &mut egui::Ui, t: &mut fv_adjust::Adjust, controls: &[fv_adjust::Control]) -> bool {
+    fn group<const N: usize>(
+        ui: &mut egui::Ui,
+        t: &mut fv_adjust::Adjust,
+        controls: &[fv_adjust::Control],
+        title: &str,
+        tip: &str,
+        keys: [&str; N],
+        presets: &[(&str, [f64; N])],
+    ) -> bool {
+        let mut held = false;
+        let mut v = serde_json::to_value(&*t).unwrap_or_default();
+        let value = |v: &serde_json::Value, k: &str| {
+            let d = controls.iter().find(|c| c.key == k).map_or(0.0, |c| c.default);
+            v.get(k).and_then(|x| x.as_f64()).unwrap_or(d)
+        };
+        let now: [f64; N] = keys.map(|k| value(&v, k));
+        ui.label(RichText::new(title).font(bold(13.0))).on_hover_text(tip);
+        let mut chosen: Option<[f64; N]> = None;
+        ui.horizontal(|ui| {
+            for (name, vals) in presets {
+                let on = now.iter().zip(vals).all(|(a, b)| (a - b).abs() < 1e-6);
+                if ui.selectable_label(on, *name).clicked() {
+                    chosen = Some(*vals);
+                }
+            }
+            if !presets.iter().any(|(_, vals)| now.iter().zip(vals).all(|(a, b)| (a - b).abs() < 1e-6)) {
+                ui.label(RichText::new("custom").size(12.0).color(colors::MUTED));
+            }
+        });
+        if let Some(vals) = chosen
+            && let Some(m) = v.as_object_mut()
+        {
+            for (k, x) in keys.iter().zip(vals) {
+                m.insert((*k).into(), serde_json::json!(x));
+            }
+        }
+        egui::CollapsingHeader::new(RichText::new("More").size(13.0))
+            .id_salt(("detail-more", title))
+            .default_open(false)
+            .show(ui, |ui| {
+                for k in keys {
+                    let Some(c) = controls.iter().find(|c| c.key == k) else { continue };
+                    let mut x = value(&v, k);
+                    let mut r = ui.add(egui::Slider::new(&mut x, c.min..=c.max).step_by(c.step).text(c.label));
+                    if k == "sharpenMasking" {
+                        r = r.on_hover_text("While you drag it, the close-up shows where sharpening is applied (white) and where it is held back (black).");
+                        held = r.dragged();
+                    }
+                    if r.double_clicked() {
+                        x = c.default;
+                    }
+                    if let Some(m) = v.as_object_mut() {
+                        m.insert(k.into(), serde_json::json!(x));
+                    }
+                }
+            });
+        if let Ok(n) = serde_json::from_value::<fv_adjust::Adjust>(v)
+            && n != *t
+        {
+            *t = n;
+        }
+        held
+    }
+    let held = group(
+        ui,
+        t,
+        controls,
+        "Sharpen",
+        "Makes edges crisper. Look at the picture at 100 % (key 1) to judge it.",
+        SHARPEN_KEYS,
+        &SHARPEN,
+    );
+    ui.add_space(6.0);
+    group(
+        ui,
+        t,
+        controls,
+        "Noise",
+        "Smooths the grain of photos taken in low light (Colour noise: the coloured speckles).",
+        NOISE_KEYS,
+        &NOISE,
+    );
+    held
+}
+
+/// The 100 % close-up: "before" on the left half, "after" (or the sharpening mask) on the right half.
+fn closeup_box(ui: &mut egui::Ui, cu: &mut Closeup) {
+    let w = ui.available_width().min(300.0);
+    let size = vec2(w, (w * 0.62).round());
+    let ppp = ui.ctx().pixels_per_point();
+    cu.px = [(size.x * ppp) as u32, (size.y * ppp) as u32];
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 4.0, Color32::from_gray(20));
+    match &cu.tex {
+        Some((before, after)) => {
+            let label = |pos: Pos2, align: egui::Align2, t: &str| {
+                let g = p.layout_no_wrap(t.to_string(), egui::FontId::proportional(11.0), Color32::WHITE);
+                let r = align.anchor_size(pos, g.size()).expand2(vec2(4.0, 1.0));
+                p.rect_filled(r, 3.0, Color32::from_black_alpha(160));
+                p.galley(r.min + vec2(4.0, 1.0), g, Color32::WHITE);
+            };
+            if cu.mask {
+                // The mask over the whole box: white = sharpened, black = held back by Masking.
+                let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                p.image(after.id(), rect, uv, Color32::WHITE);
+                label(rect.left_top() + vec2(5.0, 4.0), egui::Align2::LEFT_TOP, "white: sharpened · black: held back");
+            } else {
+                let mid = rect.center().x;
+                let left = Rect::from_min_max(rect.min, pos2(mid, rect.max.y));
+                let right = Rect::from_min_max(pos2(mid, rect.min.y), rect.max);
+                let uv = |r: Rect| {
+                    Rect::from_min_max(pos2((r.min.x - rect.min.x) / size.x, 0.0), pos2((r.max.x - rect.min.x) / size.x, 1.0))
+                };
+                p.image(before.id(), left, uv(left), Color32::WHITE);
+                p.image(after.id(), right, uv(right), Color32::WHITE);
+                p.line_segment([pos2(mid, rect.min.y), pos2(mid, rect.max.y)], Stroke::new(1.0, Color32::WHITE));
+                label(rect.left_top() + vec2(5.0, 4.0), egui::Align2::LEFT_TOP, "before");
+                label(rect.right_top() + vec2(-5.0, 4.0), egui::Align2::RIGHT_TOP, "after");
+            }
+        }
+        None => {
+            p.text(rect.center(), egui::Align2::CENTER_CENTER, "…", egui::FontId::proportional(16.0), colors::MUTED);
+        }
+    }
+    ui.label(RichText::new("Close-up at 100 %. Click the photo to choose the spot.").size(12.0).color(colors::MUTED));
+    ui.add_space(4.0);
+}
+
 /// Save options that match how the original JPEG was compressed.
 fn same_as(j: fv_image::jpegq::JpegSource) -> fv_image::SaveOptions {
     fv_image::SaveOptions {
@@ -1593,6 +1825,11 @@ fn worker(rx: &Receiver<(u64, Req)>, tx: &Sender<(u64, Reply)>, ctx: &egui::Cont
                 Req::LosslessCrop { x, y, w, h } => {
                     let s = session.as_ref().ok_or("No photo is open for editing.")?;
                     return Ok(Reply::Cropped(fv_app::privacy::lossless_crop_file(s.path(), x, y, w, h)?));
+                }
+                Req::Closeup { cx, cy, w, h, mask } => {
+                    let s = session.as_ref().ok_or("No photo is open for editing.")?;
+                    let (a, b) = s.closeup(cx, cy, w, h, mask)?;
+                    return Ok(Reply::Closeup(a, b));
                 }
                 Req::Save { mode, format, opts, name } => {
                     let s = session.as_ref().ok_or("No photo is open for editing.")?;

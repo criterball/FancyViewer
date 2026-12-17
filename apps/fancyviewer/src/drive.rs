@@ -5,7 +5,8 @@
 //! step per frame, like a person would. It works while the window is in the background, so the user can keep
 //! working. Coordinates are window points (inside the frame). Commands, one per line:
 //!   click X Y · dblclick X Y · rclick X Y · move X Y · drag X1 Y1 X2 Y2 · key NAME · ctrl NAME · shift NAME ·
-//!   alt NAME · type TEXT · wheel DY · ctrlwheel DY · wait MS · state · shot FILE.png
+//!   alt NAME · type TEXT · wheel DY · ctrlwheel DY · wait MS · state · shot FILE.png ·
+//!   press X Y · release (a drag in parts: press, move …, shot, release)
 //! `shot` saves a picture of the app's own window (made by the app itself, so no screen-recording permission
 //! is needed).
 //! `state` writes a short summary of what the app shows to `<file>.out` (for checks in scripts).
@@ -79,6 +80,12 @@ impl Driver {
                     }
                     q.push_back(Step::Button(PointerButton::Primary, false));
                 }
+                // A drag in parts, to look at the app while the button is held: press, move…, release.
+                Some("press") => {
+                    q.push_back(Step::Move(pos2(n(1), n(2))));
+                    q.push_back(Step::Button(PointerButton::Primary, true));
+                }
+                Some("release") => q.push_back(Step::Button(PointerButton::Primary, false)),
                 Some("key") => key_with(Modifiers::NONE, q),
                 Some("ctrl") => key_with(Modifiers::COMMAND, q),
                 Some("shift") => key_with(Modifiers::SHIFT, q),

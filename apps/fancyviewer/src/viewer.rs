@@ -748,6 +748,7 @@ impl Viewer {
         {
             app.editor.crop_overlay(ui, r, &resp);
             app.editor.retouch_overlay(ui, r, &resp);
+            app.editor.closeup_overlay(ui, r, &resp);
         }
         if resp.double_clicked() && !over_panel && !tool_open {
             cmd.push(Cmd::Close);

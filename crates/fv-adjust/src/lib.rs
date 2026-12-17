@@ -321,11 +321,13 @@ struct Px {
     w: usize,
     h: usize,
     p: Vec<[f32; 3]>,
+    /// Longest side of the whole picture (a part drawn on its own still uses the whole one's scale).
+    whole: f32,
 }
 
 impl Px {
     fn long(&self) -> f32 {
-        self.w.max(self.h) as f32
+        self.whole
     }
     fn lum_plane(&self) -> Plane {
         Plane::new(self.w, self.h, self.p.par_iter().map(|p| luma(*p)).collect())
@@ -347,6 +349,14 @@ fn log_lum(y: &Plane) -> Plane {
 /// Apply the adjustments to `img` (any layout / depth); returns a picture of
 /// the same size, sample depth, ICC profile and metadata.
 pub fn render(img: &Image, adjust: &Adjust) -> Result<Image, String> {
+    let (w, h) = img.dimensions();
+    render_part(img, adjust, w.max(h))
+}
+
+/// [`render`] for a part cut out of a bigger picture whose longest side is `whole_long`: the steps whose
+/// size follows the picture (soft blur, haze) use the whole picture's scale, so the part looks as it will
+/// in the finished picture (for a close-up at 100 %).
+pub fn render_part(img: &Image, adjust: &Adjust, whole_long: u32) -> Result<Image, String> {
     let a = adjust.clamped();
     if a.is_neutral() {
         return Ok(img.clone());
@@ -370,6 +380,7 @@ pub fn render(img: &Image, adjust: &Adjust) -> Result<Image, String> {
         w: w as usize,
         h: h as usize,
         p: bytes.par_chunks_exact(ch * bps).map(|c| [0, 1, 2].map(|k| decode[sample_at(c, k)])).collect(),
+        whole: whole_long.max(1) as f32,
     };
     process(&mut px, &a);
     // Linear → sRGB through a fine table (exact in the linear toe, interpolated above).
@@ -400,6 +411,34 @@ pub fn render(img: &Image, adjust: &Adjust) -> Result<Image, String> {
         .map_err(|e| e.to_string())?
         .with_icc(img.icc.clone())
         .with_meta(img.meta.clone()))
+}
+
+/// Where sharpening reaches, as a grey picture of `img`'s size (one byte a pixel): white where it is applied
+/// in full, black where Masking holds it back (smooth areas such as sky and skin). With Masking at 0 all is
+/// white.
+pub fn sharpen_mask(img: &Image, adjust: &Adjust) -> Vec<u8> {
+    let a = adjust.clamped();
+    let (w, h) = img.dimensions();
+    let rgb = img.converted(ChannelLayout::Rgb, SampleType::U8);
+    let y = Plane::new(
+        w as usize,
+        h as usize,
+        rgb.data().par_chunks_exact(3).map(|c| luma([0, 1, 2].map(|k| to_linear(f32::from(c[k]) / 255.0)))).collect(),
+    );
+    let l = log_lum(&y);
+    let b = gauss(&l, a.sharpen_radius as f32);
+    let (limit, mask) = (sharpen_limit(a.sharpen_detail), (a.sharpen_masking / 100.0) as f32);
+    (0..l.v.len())
+        .into_par_iter()
+        .map(|i| {
+            let d = l.v[i] - b.v[i];
+            // A flat pixel still gets a value: measure with the smallest step of detail.
+            let d = if d.abs() < 1e-3 { 1e-3f32.copysign(d) } else { d };
+            let full = sharpen_term(d, limit, 0.0).abs();
+            let kept = sharpen_term(d, limit, mask).abs();
+            if full <= 1e-9 { 0 } else { ((kept / full).clamp(0.0, 1.0) * 255.0).round() as u8 }
+        })
+        .collect()
 }
 
 fn process(px: &mut Px, a: &Adjust) {
@@ -710,6 +749,29 @@ pub fn auto(img: &Image) -> Result<Adjust, String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_sharpening_mask_keeps_edges_and_drops_flat_areas() {
+        // Left half flat grey, right half fine stripes.
+        let (w, h) = (64u32, 32u32);
+        let d: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                let x = i % w;
+                let v = if x < 32 { 128 } else if x % 2 == 0 { 40 } else { 220 };
+                [v, v, v]
+            })
+            .collect();
+        let img = Image::from_raw(w, h, ChannelLayout::Rgb, SampleType::U8, d).unwrap();
+        let mut a = Adjust { sharpen_amount: 80.0, ..Adjust::default() };
+        let none = sharpen_mask(&img, &a);
+        assert!(none.iter().all(|&v| v > 250), "Masking 0: sharpening everywhere");
+        a.sharpen_masking = 100.0;
+        let m = sharpen_mask(&img, &a);
+        let at = |x: u32, y: u32| u32::from(m[(y * w + x) as usize]);
+        assert!(at(8, 16) < 60, "flat area held back: {}", at(8, 16));
+        assert!(at(48, 16) > at(8, 16) + 100, "stripes keep it: {} vs {}", at(48, 16), at(8, 16));
+    }
+
     use super::*;
 
     fn img(w: u32, h: u32, f: impl Fn(u32, u32) -> [u8; 3]) -> Image {

@@ -169,7 +169,8 @@ pub fn apply(img: Image, e: Edit) -> Result<Image, String> {
     }
 }
 
-fn crop(img: &Image, x: u32, y: u32, w: u32, h: u32) -> Result<Image, String> {
+/// The rectangle `x, y, w, h` of `img` as a new picture.
+pub fn crop(img: &Image, x: u32, y: u32, w: u32, h: u32) -> Result<Image, String> {
     let (iw, ih) = img.dimensions();
     if w == 0 || h == 0 || x.saturating_add(w) > iw || y.saturating_add(h) > ih {
         return Err(format!("The crop {w}×{h} at {x},{y} does not fit the picture ({iw}×{ih})."));

@@ -1500,7 +1500,7 @@ dependencies = [
 
 [[package]]
 name = "fancyviewer"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "ab_glyph",
  "blake3",
@@ -1713,7 +1713,7 @@ dependencies = [
 
 [[package]]
 name = "fv-adjust"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "craft-color-transform",
  "craft-develop",
@@ -1726,7 +1726,7 @@ dependencies = [
 
 [[package]]
 name = "fv-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "blake3",
  "fv-adjust",
@@ -1749,7 +1749,7 @@ dependencies = [
 
 [[package]]
 name = "fv-files"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "blake3",
  "fv-platform",
@@ -1757,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "fv-image"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "craft-image-codecs",
  "craft-mesh",
@@ -1771,7 +1771,7 @@ dependencies = [
 
 [[package]]
 name = "fv-meta"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "fv-model",
  "fv-platform",
@@ -1784,7 +1784,7 @@ dependencies = [
 
 [[package]]
 name = "fv-model"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -1792,7 +1792,7 @@ dependencies = [
 
 [[package]]
 name = "fv-platform"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "block2 0.6.2",
  "libc",
@@ -1809,7 +1809,7 @@ dependencies = [
 
 [[package]]
 name = "fv-scan"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "craft-image-codecs",
  "fv-model",
@@ -1819,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "fv-thumb"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "fv-image",
  "fv-meta",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "fv-video"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "craft-audio",
  "craft-media",
