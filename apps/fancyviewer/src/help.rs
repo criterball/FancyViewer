@@ -42,7 +42,7 @@ const KEYS: &[(&str, &str)] = &[
     ("Cmd+H", "Histogram (brightness and colours)"),
     ("L  R  H  V", "Rotate left / right, flip left–right / upside down"),
     ("X  /  Cmd+R  /  Cmd+S", "Crop / Resize / Save as"),
-    ("C  /  T  /  E  /  F", "Colour and light / Straighten / Retouch / Frame and watermark"),
+    ("C  /  T  /  E  /  F", "Colour and light / Straighten / Retouch / Border, frame and watermark"),
     ("I", "Information (EXIF), with an Edit button"),
     ("⌫ (Delete)", "Move this picture to the Trash and show the next one"),
     ("Drag  /  +  −  /  0", "3D models: turn  /  zoom  /  back to the start view"),

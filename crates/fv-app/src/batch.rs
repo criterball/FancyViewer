@@ -136,7 +136,7 @@ fn convert_one(src: &Path, dir: &Path, opts: &ConvertOpts, layer: Option<&fv_adj
     }
     let stem = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "picture".into());
     let target = fileops::free_name(dir, &format!("{stem}.{ext}"));
-    fv_image::save(&img, fmt, fv_image::SaveOptions { quality: opts.quality }, &target)?;
+    fv_image::save(&img, fmt, fv_image::SaveOptions { quality: opts.quality, ..Default::default() }, &target)?;
     // Keep the original's dates, so sorting by date still works.
     if let (Ok(t), Ok(f)) = (fv_platform::read_times(src), std::fs::File::options().write(true).open(&target)) {
         let _ = fv_platform::apply_times(&f, &t);

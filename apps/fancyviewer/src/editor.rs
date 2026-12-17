@@ -27,7 +27,9 @@ pub enum Req {
     Save {
         mode: SaveMode,
         format: String,
-        quality: u8,
+        opts: fv_image::SaveOptions,
+        /// File name (with extension) for a copy; `None` = the usual "_edited" name.
+        name: Option<String>,
     },
     /// Cut the JPEG file itself into a new file (no re-compression), upright pixels.
     LosslessCrop {
@@ -76,7 +78,8 @@ pub enum Tool {
     Canvas { w: u32, h: u32, anchor: u8, color: [u8; 3] },
     Dpi { dpi: u32 },
     Adjust { a: Box<fv_adjust::Adjust> },
-    Save { mode: SaveMode, format: String, quality: u8 },
+    /// `stem`: the new file's name without extension (the picture's own name at first).
+    Save { stem: String, format: String, opts: fv_image::SaveOptions },
     Retouch(Box<Rt>),
     Effects(Box<Fx>),
 }
@@ -120,6 +123,16 @@ pub struct Editor {
     curve_chan: crate::colorui::Chan,
     /// Height of the open tool's form when last drawn (the fly-out is made that tall).
     pub tool_h: f32,
+    /// "That name is taken: overwrite or save with a new name?" is open.
+    save_ask: Option<SaveAsk>,
+}
+
+struct SaveAsk {
+    target: PathBuf,
+    format: String,
+    opts: fv_image::SaveOptions,
+    /// The taken name is the picture being edited (it may be replaced; another file may not).
+    original: bool,
 }
 
 impl Editor {
@@ -145,6 +158,7 @@ impl Editor {
             hist: None,
             curve_chan: Default::default(),
             tool_h: 0.0,
+            save_ask: None,
         }
     }
 
@@ -273,13 +287,13 @@ impl Editor {
             },
             "adjust" => Tool::Adjust { a: Box::new(st.as_ref().map(|s| s.adjust.clone()).unwrap_or_default()) },
             "save" => Tool::Save {
-                mode: SaveMode::Copy,
+                stem: path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 format: if st.as_ref().is_some_and(|s| s.format == "Jpeg") || st.is_none() {
                     "JPEG".into()
                 } else {
                     "PNG".into()
                 },
-                quality: 92,
+                opts: st.as_ref().and_then(|s| s.jpeg).map(same_as).unwrap_or_default(),
             },
             "retouch" => Tool::Retouch(Box::new(Rt {
                 mode: RtMode::Heal,
@@ -407,8 +421,91 @@ impl Editor {
         self.tool = Tool::None;
     }
 
-    pub fn save(&mut self, mode: SaveMode, format: &str, quality: u8) {
-        self.send(Req::Save { mode, format: format.into(), quality });
+    pub fn save(&mut self, mode: SaveMode, format: &str, opts: fv_image::SaveOptions, name: Option<String>) {
+        self.send(Req::Save { mode, format: format.into(), opts, name });
+    }
+
+    /// "“name” already exists": overwrite it (the picture being edited only; it is kept for Undo), save with a
+    /// new name ("name (2).jpg"), or go back to the form.
+    fn save_question(&mut self, ctx: &egui::Context) {
+        let Some(ask) = &self.save_ask else { return };
+        let name = ask.target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let new_name = ask
+            .target
+            .parent()
+            .map(|d| fv_app::fileops::free_name(d, &name))
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_default();
+        let mut answer = None;
+        egui::Modal::new(egui::Id::unique("save-ask")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.label(RichText::new(format!("“{name}” already exists")).font(bold(18.0)));
+            ui.add_space(4.0);
+            if ask.original {
+                ui.label("Overwrite it with the edited picture, or save the edit under a new name?");
+                ui.label(
+                    RichText::new("When you overwrite, the original is kept aside: Cmd+Z in the browser brings it back.")
+                        .color(colors::MUTED),
+                );
+            } else {
+                ui.label("Another file already has this name. Save the edit under a new name instead?");
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button("Cancel").clicked() {
+                    answer = Some(0);
+                }
+                if ui.button(format!("Save as “{new_name}”")).clicked() {
+                    answer = Some(1);
+                }
+                if ask.original
+                    && ui
+                        .add(egui::Button::new(RichText::new("Overwrite").color(Color32::WHITE)).fill(colors::ACCENT))
+                        .clicked()
+                {
+                    answer = Some(2);
+                }
+            });
+        });
+        let (format, quality) = (ask.format.clone(), ask.opts);
+        match answer {
+            Some(0) => self.save_ask = None,
+            Some(1) => {
+                self.save_ask = None;
+                self.tool = Tool::None;
+                self.save(SaveMode::Copy, &format, quality, Some(new_name));
+            }
+            Some(_) => {
+                self.save_ask = None;
+                self.tool = Tool::None;
+                self.save(SaveMode::Replace, &format, quality, None);
+            }
+            None => {}
+        }
+    }
+
+    /// The file name the Save form would write (`stem` + the format's extension; the original's own spelling
+    /// of it — .jpeg, .JPG, .tiff — is kept when the format is the same).
+    fn save_target(&self, stem: &str, format: &str) -> Option<PathBuf> {
+        let orig = self.path.as_ref()?;
+        let ext = match format {
+            "JPEG" => "jpg",
+            "PNG" => "png",
+            "TIFF" => "tif",
+            "WebP" => "webp",
+            _ => "jpg",
+        };
+        let family: &[&str] = match ext {
+            "jpg" => &["jpg", "jpeg", "jpe"],
+            "tif" => &["tif", "tiff"],
+            e => std::slice::from_ref(match e {
+                "png" => &"png",
+                _ => &"webp",
+            }),
+        };
+        let own = orig.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let ext = if family.contains(&own.to_ascii_lowercase().as_str()) { own } else { ext.to_string() };
+        Some(orig.parent()?.join(format!("{}.{ext}", stem.trim())))
     }
 
     // ------------------------------------------------------------------ on the picture
@@ -541,6 +638,7 @@ impl Editor {
         };
         let lossless_ok = self.can_crop_losslessly();
         let mut action: Option<Act> = None;
+        self.save_question(ui.ctx());
         let out = egui::ScrollArea::vertical().id_salt("tool").show(ui, |ui| {
             ui.spacing_mut().slider_width = 170.0;
             match &mut self.tool {
@@ -622,6 +720,7 @@ impl Editor {
                     buttons(ui, "Straighten  (Enter)", &mut action, Act::Straighten);
                 }
                 Tool::Canvas { w, h, anchor, color } => {
+                    border_tabs(ui, true, &mut action);
                     head(ui, "Canvas size");
                     if let Some(s) = &st {
                         hint(ui, &format!("Now {} × {}. A bigger canvas adds a border; a smaller one trims the picture.", s.width, s.height));
@@ -779,10 +878,13 @@ impl Editor {
                         action = Some(Act::Cancel);
                     }
                 }
-                Tool::Save { mode, format, quality } => {
+                Tool::Save { stem, format, opts } => {
                     head(ui, "Save the edited picture");
-                    ui.radio_value(mode, SaveMode::Copy, "As a new copy next to the original (recommended)");
-                    ui.radio_value(mode, SaveMode::Replace, "Replace the original (it is kept in a hidden backup folder, so Undo can bring it back)");
+                    ui.horizontal(|ui| {
+                        ui.label("Name");
+                        ui.add(egui::TextEdit::singleline(stem).desired_width(170.0));
+                    });
+                    hint(ui, "Keep the picture's own name to replace it (FancyViewer asks first), or type a new one.");
                     ui.add_space(4.0);
                     egui::ComboBox::from_label("Format").selected_text(format.as_str()).show_ui(ui, |ui| {
                         for f in &self.formats {
@@ -790,8 +892,11 @@ impl Editor {
                         }
                     });
                     let lossless = st.as_ref().is_some_and(|s| s.lossless) && format == "JPEG";
-                    if (format == "JPEG" || format == "WebP") && !lossless {
-                        ui.add(egui::Slider::new(quality, 50..=100).text("Quality"));
+                    if format == "WebP" {
+                        ui.add(egui::Slider::new(&mut opts.quality, 10..=100).text("Quality"));
+                    }
+                    if format == "JPEG" && !lossless {
+                        jpeg_choices(ui, opts, st.as_ref().and_then(|s| s.jpeg));
                     }
                     if lossless {
                         ui.label(RichText::new("Only turned, flipped or given a print size: saved without any quality loss.").color(colors::GREEN));
@@ -871,6 +976,7 @@ impl Editor {
                     }
                 }
                 Tool::Effects(fx) => {
+                    border_tabs(ui, false, &mut action);
                     head(ui, "Frame and watermark");
                     use fv_adjust::effects::Frame;
                     let before = (fx.effects, fx.text.clone(), fx.bold, fx.text_color, fx.outline, fx.logo.clone());
@@ -999,9 +1105,22 @@ impl Editor {
                 }
             }
             Some(Act::Save) => {
-                if let Tool::Save { mode, format, quality } = &self.tool {
-                    let (m, f, q) = (*mode, format.clone(), *quality);
-                    self.save(m, &f, q);
+                if let Tool::Save { stem, format, opts } = &self.tool {
+                    let (stem, f, q) = (stem.trim().to_string(), format.clone(), *opts);
+                    match self.save_target(&stem, &f) {
+                        _ if stem.is_empty() => self.events.push(Event::Error("Type a name for the picture.".into())),
+                        // The name is taken: ask (the original itself can be replaced; another file cannot).
+                        Some(t) if t.exists() => {
+                            let original = self.path.as_deref() == Some(t.as_path());
+                            self.save_ask = Some(SaveAsk { target: t, format: f, opts: q, original });
+                            return;
+                        }
+                        Some(t) => {
+                            let name = t.file_name().map(|n| n.to_string_lossy().into_owned());
+                            self.save(SaveMode::Copy, &f, q, name);
+                        }
+                        None => {}
+                    }
                 }
                 self.tool = Tool::None;
             }
@@ -1012,6 +1131,11 @@ impl Editor {
                 }
             }
             Some(Act::EffectsNow) => self.send_effects(),
+            Some(Act::Switch(t)) => {
+                if let Some(p) = self.path.clone() {
+                    self.start(&p, t);
+                }
+            }
         }
     }
 
@@ -1302,7 +1426,70 @@ fn swatch(ui: &mut egui::Ui, target: &mut [u8; 3], c: [u8; 3]) {
     }
 }
 
+/// Save options that match how the original JPEG was compressed.
+fn same_as(j: fv_image::jpegq::JpegSource) -> fv_image::SaveOptions {
+    fv_image::SaveOptions {
+        quality: j.quality,
+        jpeg_subsample: j.subsampled,
+        jpeg_kind: if j.progressive { fv_image::JpegKind::Progressive } else { fv_image::JpegKind::Standard },
+    }
+}
+
+/// JPEG quality, colour detail and type; with the original's settings to go back to.
+fn jpeg_choices(ui: &mut egui::Ui, o: &mut fv_image::SaveOptions, original: Option<fv_image::jpegq::JpegSource>) {
+    use fv_image::JpegKind as K;
+    ui.add(egui::Slider::new(&mut o.quality, 10..=100).text("Quality"))
+        .on_hover_text("Higher keeps more detail in a bigger file. 85–95 suits photos; above 95 the file grows a lot for little gain.");
+    ui.horizontal(|ui| {
+        ui.label("Colour detail");
+        ui.selectable_value(&mut o.jpeg_subsample, false, "Full")
+            .on_hover_text("All colour detail (4:4:4): best for text, graphics and sharp colour edges");
+        ui.selectable_value(&mut o.jpeg_subsample, true, "Halved")
+            .on_hover_text("Colour at half resolution (4:2:0): smaller files; the eye hardly sees it in photos");
+    });
+    ui.horizontal(|ui| {
+        ui.label("Type");
+        ui.selectable_value(&mut o.jpeg_kind, K::Standard, "Standard").on_hover_text("Every program reads it");
+        ui.selectable_value(&mut o.jpeg_kind, K::Optimised, "Optimised")
+            .on_hover_text("The same picture in a slightly smaller file (with full colour detail)");
+        ui.selectable_value(&mut o.jpeg_kind, K::Progressive, "Progressive")
+            .on_hover_text("Shows rough first, then sharp, while it loads on a web page");
+    });
+    if let Some(j) = original {
+        let same = same_as(j);
+        let kind = if j.progressive { "progressive" } else { "standard" };
+        let detail = if j.subsampled { "colour halved" } else { "full colour" };
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(format!("Original: quality about {}, {detail}, {kind}.", j.quality))
+                    .size(13.0)
+                    .color(colors::MUTED),
+            );
+            let is_same = o.quality == same.quality && o.jpeg_subsample == same.jpeg_subsample && o.jpeg_kind == same.jpeg_kind;
+            if ui.add_enabled(!is_same, egui::Button::new("Same as the original")).clicked() {
+                *o = same;
+            }
+        });
+    }
+}
+
+/// The two tabs at the top of "Border, frame and watermark": the canvas (size, plain border) and the frame /
+/// watermark. Clicking the other one opens it.
+fn border_tabs(ui: &mut egui::Ui, canvas: bool, action: &mut Option<Act>) {
+    ui.horizontal(|ui| {
+        if ui.selectable_label(canvas, "Canvas / border").clicked() && !canvas {
+            *action = Some(Act::Switch("canvas"));
+        }
+        if ui.selectable_label(!canvas, "Frame & watermark").clicked() && canvas {
+            *action = Some(Act::Switch("effects"));
+        }
+    });
+    ui.separator();
+}
+
 enum Act {
+    /// Switch between the two halves of "Border, frame and watermark".
+    Switch(&'static str),
     Lossless,
     Draw,
     DrawDone,
@@ -1407,9 +1594,9 @@ fn worker(rx: &Receiver<(u64, Req)>, tx: &Sender<(u64, Reply)>, ctx: &egui::Cont
                     let s = session.as_ref().ok_or("No photo is open for editing.")?;
                     return Ok(Reply::Cropped(fv_app::privacy::lossless_crop_file(s.path(), x, y, w, h)?));
                 }
-                Req::Save { mode, format, quality } => {
+                Req::Save { mode, format, opts, name } => {
                     let s = session.as_ref().ok_or("No photo is open for editing.")?;
-                    return Ok(Reply::Saved(s.save(mode, &format, quality, None)?));
+                    return Ok(Reply::Saved(s.save(mode, &format, opts, name.as_deref())?));
                 }
                 other => {
                     let s = session.as_mut().ok_or("No photo is open for editing.")?;
@@ -1470,5 +1657,6 @@ fn empty_state() -> EditState {
         effects: Default::default(),
         has_effects: false,
         watermark: None,
+        jpeg: None,
     }
 }

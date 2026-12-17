@@ -15,6 +15,7 @@
 pub mod colours;
 pub mod geometry;
 pub mod jpegcrop;
+pub mod jpegq;
 pub mod model3d;
 pub mod view;
 
@@ -236,14 +237,32 @@ fn resize(img: &Image, w: u32, h: u32) -> Result<Image, String> {
     rebuild(img, w, h, layout, sample, data)
 }
 
+/// How a JPEG is laid out in the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum JpegKind {
+    /// One pass, the standard tables: every program reads it.
+    #[default]
+    Standard,
+    /// One pass with tables fitted to the picture: the same picture, a few percent smaller (only with full
+    /// colour detail; with halved colour detail it is written as standard).
+    Optimised,
+    /// Several passes: a web page shows it rough at first, then sharp.
+    Progressive,
+}
+
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(default)]
 pub struct SaveOptions {
     /// JPEG / WebP quality 1–100.
     pub quality: u8,
+    /// JPEG: colour detail at half resolution (4:2:0, smaller files); `false` keeps it all (4:4:4).
+    pub jpeg_subsample: bool,
+    pub jpeg_kind: JpegKind,
 }
 impl Default for SaveOptions {
     fn default() -> Self {
-        Self { quality: 92 }
+        Self { quality: 92, jpeg_subsample: true, jpeg_kind: JpegKind::Standard }
     }
 }
 
@@ -255,7 +274,19 @@ pub fn warnings(img: &Image, format: Format) -> Vec<String> {
 /// Encode and write to `dst`, which must not exist (never overwrites).
 pub fn save(img: &Image, format: Format, opts: SaveOptions, dst: &Path) -> Result<(), String> {
     let q = opts.quality.clamp(1, 100);
-    let o = cc::EncodeOptions { jpeg_quality: q, webp_quality: q, webp_lossless: false, ..Default::default() };
+    let jpeg_format = match opts.jpeg_kind {
+        JpegKind::Standard => cc::JpegFormat::Baseline,
+        JpegKind::Optimised => cc::JpegFormat::Optimized,
+        JpegKind::Progressive => cc::JpegFormat::Progressive,
+    };
+    let o = cc::EncodeOptions {
+        jpeg_quality: q,
+        jpeg_chroma_subsampling: opts.jpeg_subsample,
+        jpeg_format,
+        webp_quality: q,
+        webp_lossless: false,
+        ..Default::default()
+    };
     let bytes = cc::encode(img, format, &o).map_err(|e| format!("Could not save as {format:?}: {e}"))?;
     use std::io::Write;
     let mut f = std::fs::File::options().write(true).create_new(true).open(dst).map_err(|e| {

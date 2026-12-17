@@ -38,7 +38,7 @@ fn seeds() -> Vec<(String, Vec<u8>)> {
     let mut out = vec![];
     for (fmt, name, ext) in save_formats() {
         let p = d.path().join(format!("seed.{ext}"));
-        save(&img, fmt, SaveOptions { quality: 80 }, &p).unwrap();
+        save(&img, fmt, SaveOptions { quality: 80, ..Default::default() }, &p).unwrap();
         out.push((name.to_string(), std::fs::read(&p).unwrap()));
     }
     // Real files (local test data; skipped when absent): HEIC and camera/NASA JPEGs with EXIF.

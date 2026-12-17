@@ -1495,14 +1495,14 @@ impl Viewer {
                 ui.data_mut(|d| d.insert_temp(id, dither));
             });
             ui.add_space(2.0);
-            let picture: [(&str, &str, &str, Option<Cmd>); 7] = [
+            let picture: [(&str, &str, &str, Option<Cmd>); 6] = [
                 (icons::CROP, "Crop…", "X", Some(Cmd::Tool("crop"))),
                 (icons::RESIZE, "Resize…", "Cmd+R", Some(Cmd::Tool("resize"))),
-                (icons::CROP, "Canvas size / border…", "", Some(Cmd::Tool("canvas"))),
                 (icons::DETAILS, "Print size (DPI)…", "", Some(Cmd::Tool("dpi"))),
                 (icons::ADJUST, "Colour and light…", "C", Some(Cmd::Tool("adjust"))),
                 (icons::BRUSH, "Red eye, heal, clone, draw…", "E", Some(Cmd::Tool("retouch"))),
-                (icons::WAND, "Frame and watermark…", "F", Some(Cmd::Tool("effects"))),
+                // One entry for both: its panel has a tab for each.
+                (icons::WAND, "Border, frame and watermark…", "F", Some(Cmd::Tool("effects"))),
             ];
             for (icon, text, key, c) in picture {
                 let works = c.is_some();

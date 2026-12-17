@@ -70,6 +70,8 @@ pub struct Session {
     dpi: Option<u32>,
     effects: fv_adjust::effects::Effects,
     layer: Option<(Arc<fv_adjust::effects::Layer>, String)>,
+    /// How the original JPEG was compressed (to save "the same as the original").
+    jpeg: Option<fv_image::jpegq::JpegSource>,
 }
 
 #[derive(Clone, Debug)]
@@ -93,6 +95,8 @@ pub struct EditState {
     pub effects: fv_adjust::effects::Effects,
     pub has_effects: bool,
     pub watermark: Option<String>,
+    /// The original JPEG's compression (estimated quality, colour detail, progressive).
+    pub jpeg: Option<fv_image::jpegq::JpegSource>,
 }
 
 #[derive(Clone, Debug)]
@@ -113,7 +117,17 @@ pub enum SaveMode {
 impl Session {
     pub fn open(path: &Path) -> Res<Self> {
         let original = fv_image::open(path)?;
+        // The JPEG header (tables, frame) is at the start: the first 256 KB is plenty.
+        let jpeg = (original.format == Format::Jpeg)
+            .then(|| {
+                use std::io::Read;
+                let mut head = Vec::new();
+                std::fs::File::open(path).ok()?.take(256 << 10).read_to_end(&mut head).ok()?;
+                fv_image::jpegq::inspect(&head)
+            })
+            .flatten();
         Ok(Self {
+            jpeg,
             current: original.image.clone(),
             path: path.to_path_buf(),
             original,
@@ -177,6 +191,7 @@ impl Session {
             effects: self.effects,
             has_effects: self.has_effects(),
             watermark: self.layer.as_ref().map(|(_, n)| n.clone()),
+            jpeg: self.jpeg,
         }
     }
 
@@ -315,7 +330,7 @@ impl Session {
     }
 
     /// Write the edit. `format`: "JPEG" | "PNG" | "TIFF" | "WebP". `name`: the copy's file name (checked).
-    pub fn save(&self, mode: SaveMode, format: &str, quality: u8, name: Option<&str>) -> Res<Saved> {
+    pub fn save(&self, mode: SaveMode, format: &str, opts: fv_image::SaveOptions, name: Option<&str>) -> Res<Saved> {
         let (fmt, ext) = format_of(format)?;
         let src = self.path.clone();
         fileops::guard(&src)?;
@@ -340,7 +355,7 @@ impl Session {
             } else {
                 let pic = self.finished()?;
                 warnings = fv_image::warnings(&pic, fmt);
-                fv_image::save(&pic, fmt, fv_image::SaveOptions { quality }, &tmp)?;
+                fv_image::save(&pic, fmt, opts, &tmp)?;
             }
             if let Some(d) = self.dpi
                 && matches!(fmt, Format::Jpeg | Format::Tiff)
@@ -464,7 +479,7 @@ mod tests {
         let mut s = Session::open(&f).unwrap();
         s.apply(Edit::RotateRight).unwrap();
         assert!(s.state().lossless && s.dirty());
-        let r = s.save(SaveMode::Copy, "JPEG", 92, None).unwrap();
+        let r = s.save(SaveMode::Copy, "JPEG", fv_image::SaveOptions::default(), None).unwrap();
         assert!(r.lossless);
         assert_eq!(r.path.file_name().unwrap(), "pic_edited.jpg");
         assert_eq!(fv_image::open(&r.path).unwrap().image.dimensions(), (30, 40));
@@ -472,7 +487,7 @@ mod tests {
 
         let mut s = Session::open(&f).unwrap();
         s.apply(Edit::Crop { x: 0, y: 0, w: 20, h: 10 }).unwrap();
-        let r = s.save(SaveMode::Replace, "JPEG", 90, None).unwrap();
+        let r = s.save(SaveMode::Replace, "JPEG", fv_image::SaveOptions { quality: 90, ..Default::default() }, None).unwrap();
         assert!(!r.lossless);
         assert_eq!(fv_image::open(&f).unwrap().image.dimensions(), (20, 10));
         let op = crate::fileops::take_last_for_test();

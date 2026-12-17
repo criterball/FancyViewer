@@ -35,7 +35,7 @@ Right-click files for copy, move, rename and delete. Almost everything can be un
 ## viewer | The full-screen viewer
 The picture fills the screen. Move the mouse to an edge to open a panel:
 
-- **left:** editing (rotate, flip, crop, resize, straighten, canvas, colour and light, retouch, frame and watermark, save)
+- **left:** editing (rotate, flip, colours, crop, resize, straighten, colour and light, retouch, border, frame and watermark, save)
 - **right:** information (EXIF), with an Edit button
 - **top:** all pictures of the folder as a strip
 - **bottom:** previous / next and zoom
@@ -55,11 +55,13 @@ Edits happen in memory; the file is only written when you choose *Save as…*. I
 
 **Colours** (in the left panel): *Black & white* keeps only greys, *Invert* makes a negative, and *Fewer* keeps only 256, 16, 8, 4 or 2 colours, picked to suit the picture. With *Smooth* on, the colours are mixed in fine dots so gradients stay smooth; switch it off for flat areas of colour (a poster look). Each is one step that Cmd+Z undoes.
 
-**Crop** (X), **Resize** (Cmd+R), **Straighten** (T), **Retouch** (E: red eye, heal, clone, draw and text) and **Frame and watermark** (F).
+**Crop** (X), **Resize** (Cmd+R), **Straighten** (T), **Retouch** (E: red eye, heal, clone, draw and text) and **Border, frame and watermark** (F): its two tabs are *Canvas / border* (a bigger canvas adds a plain border, a smaller one trims) and *Frame & watermark*.
 
 **Lossless crop** (Crop → *Lossless crop to a new file*) cuts a JPEG without compressing it again, so no quality is lost. A JPEG that was only rotated or flipped is also saved without loss.
 
-**Saving:** by default a new copy is made next to the original. If you choose *Replace the original*, the original is kept in a hidden `.fancyviewer` folder next to it, so Cmd+Z can bring it back.
+**Saving:** *Save as…* (Cmd+S) starts with the picture's own name. If a file with that name exists, FancyViewer asks: *Overwrite* (the original is kept in a hidden `.fancyviewer` folder next to it, so Cmd+Z in the browser brings it back), *Save as "name (2)"*, or *Cancel*. Type another name to make a new copy instead.
+
+**JPEG settings:** *Quality* (higher keeps more detail in a bigger file), *Colour detail* (*Full* keeps all colour, best for text and graphics; *Halved* makes smaller files and is normal for photos) and *Type* (*Standard*; *Optimised*, the same picture in a slightly smaller file; *Progressive*, which shows rough first and then sharp while it loads on a web page). For a JPEG, they start the same as the original file (its quality is estimated from how it was compressed), so the saved picture is compressed the same way; *Same as the original* goes back to those settings. A picture that was only turned or flipped is saved without any re-compression at all.
 
 ## organise | Stars, compare and batch jobs
 **Stars and tags:** select pictures and press **1** to **5** to give them stars, **0** removes them (in the viewer: Cmd+1 to Cmd+5). Stars are written into the picture itself, in the standard place other photo programs read, with a safety copy first; the file dates stay the same. **Q** tags a file; tags are kept in FancyViewer's own list and do not change the file.
