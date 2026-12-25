@@ -120,7 +120,8 @@ pub fn sniff(head: &[u8], ext: &str) -> Format {
     if at(0, b"II*\0") || at(0, b"MM\0*") || at(0, b"IIRO") || at(0, b"IIU\0") {
         return Format::Tiff; // IIRO = Olympus ORF, IIU = Panasonic RW2
     }
-    if at(0, b"FUJIFILMCCD-RAW") {
+    // Other camera RAW containers: Fujifilm RAF, Minolta MRW, Canon CRW, more Olympus ORF signatures.
+    if at(0, b"FUJIFILMCCD-RAW") || at(0, b"\0MRM") || at(6, b"HEAPCCDR") || at(0, b"IIRS") || at(0, b"MMOR") {
         return Format::Tiff;
     }
     if at(0, b"RIFF") && at(8, b"WEBP") {
@@ -252,7 +253,7 @@ fn ext_matches(format: Format, ext: &str) -> bool {
         Mp4 => &["mp4", "m4v", "mov", "insv", "lrv"],
         Mov => &["mov", "qt", "mp4"],
         ThreeGp => &["3gp", "3g2"],
-        Avi => &["avi"],
+        Avi => &["avi", "divx"],
         Mkv => &["mkv", "webm"],
         Wmv => &["wmv", "asf"],
         MpegPs => &["mpg", "mpeg", "vob", "mod", "tod"],

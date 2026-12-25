@@ -1,7 +1,7 @@
 //! Thumbnail cache tools (Settings → Thumbnails): how big the cache is, empty it, keep it under a size limit
 //! (the thumbnails not looked at for the longest time go first), and make thumbnails for a folder in advance so
-//! browsing it later is instant. Thumbnails are only small copies; deleting them never touches a photo. Moved
-//! from the Tauri app's `thumbcache.rs` (2026-11-28); the cache folder is now given by the caller.
+//! browsing it later is instant. Thumbnails are only small copies; deleting them never touches a photo. The
+//! cache folder is given by the caller.
 
 use crate::{Res, err};
 use std::path::{Path, PathBuf};

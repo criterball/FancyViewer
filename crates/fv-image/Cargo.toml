@@ -10,6 +10,7 @@ description = "Open, edit and save photos for FancyViewer's viewer, using photoc
 craft-image-codecs = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", features = ["heif", "jxl", "avif-decode", "sgi", "sunraster"] }
 craft-psd = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540" }
 craft-svg = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", default-features = false, features = ["tree-render-system-fonts"] }
+craft-raw = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540" }
 craft-mesh = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", default-features = false, features = ["stl", "obj", "ply", "gltf", "threemf"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif"] }
 rayon = "1.12.0"

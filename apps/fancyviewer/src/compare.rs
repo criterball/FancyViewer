@@ -1,4 +1,4 @@
-//! Compare 2–4 pictures side by side (P in the browser), like the Tauri app's `Compare.svelte`.
+//! Compare 2–4 pictures side by side (P in the browser).
 //!
 //! Each pane keeps its own view: `z` is relative to "fit" (1 = the whole picture fits its pane) and (cx, cy) is
 //! the point of the picture in the middle of the pane, 0..1 of its width / height. So "together" shows the SAME

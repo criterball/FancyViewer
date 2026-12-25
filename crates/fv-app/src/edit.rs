@@ -9,7 +9,7 @@
 //! * A JPEG that was only turned or flipped is saved **losslessly**: the pixels are copied unchanged and only
 //!   the EXIF orientation tag is changed. The saved file keeps the original's file dates.
 //!
-//! Same logic as the Tauri app's `edit.rs`; here a [`Session`] is an object the UI owns. Its methods block:
+//! A [`Session`] is an object the UI owns. Its methods block:
 //! call them from a worker thread.
 
 use crate::fileops::{self, Op, Undo};

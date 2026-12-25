@@ -1,6 +1,7 @@
-//! Printing finished pages with the standard Windows Print dialog (printer, copies, preferences), then GDI:
-//! each page (an RGB picture of the whole sheet) is stretched onto the printer's physical page. Nothing is
-//! started or downloaded. Not available on other systems yet (they get an error message).
+//! Printing finished pages with the system's own Print dialog (printer, copies, preferences).
+//! Windows: the Print dialog, then GDI: each page (an RGB picture of the whole sheet) is stretched onto the
+//! printer's physical page. macOS: the finished PDF goes to the Print dialog through PDFKit
+//! ([`print_pdf`], main thread only). Nothing is started or downloaded.
 
 /// One page: width, height and RGB bytes (row by row, no padding) of the whole sheet.
 pub struct PagePixels<'a> {
@@ -121,6 +122,31 @@ pub fn print_pages(pages: &[PagePixels<'_>], title: &str, owner: isize) -> Resul
     })();
     free(&pd);
     result.map(|()| true)
+}
+
+/// macOS: show the Print dialog for a PDF file (each page fitted to the paper, turned to match it) and
+/// print. `Ok(false)` = the user cancelled. Must run on the main thread; blocks while the dialog is open.
+#[cfg(target_os = "macos")]
+pub fn print_pdf(pdf: &std::path::Path, title: &str) -> Result<bool, String> {
+    use objc2_06::{AllocAnyThread, MainThreadMarker};
+    use objc2_app_kit_03::NSPrintInfo;
+    use objc2_foundation_03::{NSString, NSURL};
+    use objc2_pdf_kit::{PDFDocument, PDFPrintScalingMode};
+    let mtm = MainThreadMarker::new().ok_or("Printing must start on the main thread.")?;
+    let path = pdf.to_str().ok_or("The PDF's path is not valid text.")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+    // SAFETY: plain AppKit / PDFKit calls on the main thread with valid objects.
+    unsafe {
+        let doc = PDFDocument::initWithURL(PDFDocument::alloc(), &url).ok_or("The pages could not be read.")?;
+        let info = NSPrintInfo::sharedPrintInfo();
+        let op = doc
+            .printOperationForPrintInfo_scalingMode_autoRotate(Some(&info), PDFPrintScalingMode::PageScaleToFit, true, mtm)
+            .ok_or("macOS could not prepare the printing.")?;
+        op.setJobTitle(Some(&NSString::from_str(title)));
+        op.setShowsPrintPanel(true);
+        op.setShowsProgressPanel(true);
+        Ok(op.runOperation())
+    }
 }
 
 #[cfg(not(windows))]

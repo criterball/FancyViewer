@@ -1,5 +1,5 @@
 //! "Set as desktop wallpaper": the photo (upright, as JPEG) is copied into
-//! FancyViewer's data folder and handed to Windows, so the wallpaper stays when
+//! FancyViewer's data folder and handed to the system, so the wallpaper stays when
 //! the photo is moved or renamed. The previous wallpaper is remembered:
 //! Ctrl+Z in the browser puts it back.
 
@@ -24,7 +24,7 @@ pub fn set_wallpaper(src: &Path, style: &str, data: &Path) -> Res<String> {
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 95).encode_image(&rgb).map_err(err)?;
         std::fs::write(&file, &bytes).map_err(err)?;
         let previous = fv_platform::current_wallpaper().ok();
-        fv_platform::set_wallpaper(&file, style).map_err(|e| format!("Windows did not accept the wallpaper: {e}"))?;
+        fv_platform::set_wallpaper(&file, style).map_err(|e| format!("The system did not accept the wallpaper: {e}"))?;
         tidy(&dir, &file, previous.as_ref().map(|p| p.0.as_path()));
         if let Some((prev, prev_style)) = previous {
             fileops::push(Op {

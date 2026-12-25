@@ -1,4 +1,4 @@
-//! The slideshow (key S in the browser and the viewer), like the Tauri app's: a settings card first, then the
+//! The slideshow (key S in the browser and the viewer): a settings card first, then the
 //! photos (and videos) full screen with a transition, optional music, captions, and controls that appear
 //! when the mouse moves. The screen is kept awake while it plays. Nothing is changed on disk; the options
 //! are remembered in `FancyViewerData\settings\slideshow.json`.

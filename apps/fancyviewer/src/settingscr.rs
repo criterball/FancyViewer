@@ -1,10 +1,6 @@
-//! Settings, like the Tauri app's: text size, this computer and the local AI parts (download with progress and
-//! Stop, use a file you already have, delete), the thumbnail cache (size limit, tidy, empty, make thumbnails in
-//! advance), a copy on a USB stick, and the one-time move of an older FancyViewer's files. Everything is saved
-//! in `FancyViewerData\settings\app.json`.
-//!
-//! Not moved over (yet): the colour themes and the font choice of the Tauri app — the native app has one dark
-//! look and the built-in FancyViewer font.
+//! Settings: text size, start-up, viewing, deleting, opening files with FancyViewer and the thumbnail cache
+//! (size limit, tidy, empty, make thumbnails in advance). Everything is saved in
+//! `FancyViewerData/settings/app.json`. There is one dark look and the built-in FancyViewer font.
 
 use crate::shell::plural;
 use crate::shell::{self, bytes, card, page};
@@ -77,7 +73,7 @@ enum Msg {
     Prescanned(Result<fv_app::thumbcache::Prescan, String>),
 }
 
-/// The screen's own state (the AI state lives in the app: it outlives the screen).
+/// The screen's own state.
 pub struct SettingsScr {
     cache: Option<(usize, u64)>,
     note: Option<String>,
@@ -263,7 +259,7 @@ fn deleting(app: &mut App, ui: &mut egui::Ui) {
         ui.label(
             RichText::new(
                 "The Delete key (⌫) moves the selected pictures, or the one on screen, to the Trash; Cmd+Z in the \
-                 browser or Put Back in the Trash brings them back. Deleting permanently (Cmd+Option+⌫) always \
+                 browser brings them back (or drag them out of the Trash in Finder). Deleting permanently (Cmd+Option+⌫) always \
                  asks. In the Photos library, Photos itself asks.",
             )
             .color(colors::MUTED)

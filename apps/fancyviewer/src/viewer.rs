@@ -1,4 +1,4 @@
-//! The full-screen viewer, laid out like the Tauri app's: the photo fills the screen and four
+//! The full-screen viewer: the photo fills the screen and four
 //! fly-outs slide in when the mouse touches an edge — top: the folder's photos as a strip; left: the picture
 //! menu (and the open edit tool's form); right: information; bottom: navigation and zoom.
 //!
@@ -119,15 +119,6 @@ struct WallDlg {
     job: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     error: Option<String>,
 }
-
-const WALL_STYLES: [(&str, &str, &str); 6] = [
-    ("fill", "Fill", "Fills the screen; edges may be cut"),
-    ("fit", "Fit", "The whole photo, with bars at the sides"),
-    ("stretch", "Stretch", "Fills the screen; the photo is pulled out of shape"),
-    ("center", "Centre", "Real size in the middle"),
-    ("tile", "Tile", "Repeated like tiles"),
-    ("span", "Span", "One photo across all screens"),
-];
 
 impl Viewer {
     pub fn new(index: usize) -> Self {
@@ -992,7 +983,7 @@ impl Viewer {
                 ui.label(RichText::new(format!("{}  Set as desktop wallpaper", icons::WALLPAPER)).font(bold(18.0)));
                 ui.label(RichText::new(&entry.name).color(colors::MUTED));
                 ui.add_space(8.0);
-                for (k, t, hint) in WALL_STYLES {
+                for (k, t, hint) in crate::walldlg::styles() {
                     ui.radio_value(&mut w.style, k, RichText::new(format!("{t}  —  {hint}")));
                 }
                 if let Some(e) = &w.error {
@@ -1088,7 +1079,7 @@ impl Viewer {
                 ui.label(RichText::new(format!("{}  Move “{name}” to the Trash?", icons::TRASH)).font(bold(18.0)));
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new("It can be brought back: Cmd+Z in the browser, or Put Back in the Trash.")
+                    RichText::new("It can be brought back: Cmd+Z in the browser, or drag it out of the Trash in Finder.")
                         .color(colors::MUTED),
                 );
                 ui.add_space(6.0);

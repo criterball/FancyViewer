@@ -1,5 +1,5 @@
 //! Editing in the viewer: a worker thread owns the `fv_app::edit::Session` (decode, edits, preview, save), the
-//! UI thread shows its preview and the tool forms in the left fly-out — the same tools as the Tauri app.
+//! UI thread shows its preview and the tool forms in the left fly-out.
 //!
 //! Slider drags send many requests; the worker only renders the newest colour settings, so it never lags behind.
 

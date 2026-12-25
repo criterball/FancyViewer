@@ -24,9 +24,13 @@ objc2-foundation = { version = "0.2.2", features = ["NSArray", "NSURL", "NSStrin
 objc2-app-kit = { version = "0.2.2", features = ["NSApplication", "NSResponder"] }
 # Deleting from the Photos library through Photos itself (PhotoKit); objc2 0.6 like eframe.
 objc2-06 = { package = "objc2", version = "0.6" }
-objc2-foundation-03 = { package = "objc2-foundation", version = "0.3", features = ["NSArray", "NSString", "NSError", "NSEnumerator", "NSObject"] }
+objc2-foundation-03 = { package = "objc2-foundation", version = "0.3", features = ["NSArray", "NSString", "NSError", "NSEnumerator", "NSObject", "NSURL", "NSDictionary", "NSValue", "NSFileManager"] }
 objc2-photos = { version = "0.3", default-features = false, features = ["std", "block2", "PHPhotoLibrary", "PHAsset", "PHAssetChangeRequest", "PHChangeRequest", "PHFetchResult", "PHObject", "PHFetchOptions", "PhotosTypes", "dispatch2"] }
 block2 = "0.6"
+dispatch2 = "0.3"
+# Printing through the macOS Print dialog (PDFKit prints the finished PDF pages); objc2 0.6 family.
+objc2-app-kit-03 = { package = "objc2-app-kit", version = "0.3", default-features = false, features = ["std", "NSPrintOperation", "NSPrintInfo", "NSView", "NSResponder", "NSApplication", "NSWindow", "NSGraphics", "NSRunningApplication", "NSWorkspace", "NSScreen", "NSCell", "objc2-core-foundation"] }
+objc2-pdf-kit = { version = "0.3", default-features = false, features = ["std", "PDFDocument", "objc2-app-kit"] }
 
 [dev-dependencies]
 tempfile = "3"

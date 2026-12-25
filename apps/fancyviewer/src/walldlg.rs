@@ -1,11 +1,17 @@
-//! "Set as desktop wallpaper" (viewer and browser): the same six choices as Windows. The photo is copied
-//! (upright, as JPEG) into `FancyViewerData\wallpaper`, so the wallpaper stays when the photo is moved;
+//! "Set as desktop wallpaper" (viewer and browser): fill, fit, stretch, centre (Windows also tile and span).
+//! The photo is copied (upright, as JPEG) into `FancyViewerData/wallpaper`, so the wallpaper stays when the
+//! photo is moved;
 //! Ctrl+Z in the browser puts the previous wallpaper back.
 
 use crate::{bold, colors, icons};
 use egui::{Color32, RichText};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+
+/// The styles this system offers (key, name, hint).
+pub fn styles() -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    STYLES.into_iter().filter(|(k, ..)| cfg!(windows) || !matches!(*k, "tile" | "span"))
+}
 
 const STYLES: [(&str, &str, &str); 6] = [
     ("fill", "Fill", "Fills the screen; edges may be cut"),
@@ -53,7 +59,7 @@ impl WallDlg {
             ui.label(RichText::new(format!("{}  Set as desktop wallpaper", icons::WALLPAPER)).font(bold(18.0)));
             ui.label(RichText::new(&name).color(colors::MUTED));
             ui.add_space(8.0);
-            for (k, t, hint) in STYLES {
+            for (k, t, hint) in styles() {
                 ui.radio_value(&mut self.style, k, format!("{t}  —  {hint}"));
             }
             if let Some(e) = &self.error {

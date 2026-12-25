@@ -6,28 +6,24 @@ Numbered so items can be referred to. Done items are removed (see the git histor
 Items 1–9 are done (AVIF, JPEG XL, plain TIFF, animated GIF / WebP, JPEG 2000, PSD, the small older formats, the film /
 science / medical formats, SVG). The numbers stay as they were.
 
-10. Real RAW decoding (the sensor data, not the embedded preview). craft-libs has the RAW file reader but not yet the
-    develop stage (demosaic, white balance, camera colours): that part would be our own. DNG files carry their own
-    colour data; other makes need per-camera colour data.
-10a. Animated AVIF: today only its first picture shows.
+Items 10 (RAW decoding: our own develop stage), 10a (animated AVIF) and 10b (camera colours: learned from the
+camera's own preview in each file) are done.
+10c. Compressed Olympus ORF: craft-libs cannot read it yet, so the camera's preview is shown. Waiting for a
+     decision on where the decoding method may come from (clean room).
 
 ## Video
-Items 11–13 are done (MKV / WebM, AVI, MTS / M2TS / MPG / VOB), and in 14 VP8, ProRes, DNxHD, MPEG-1/2 and Motion JPEG.
+Items 11–15a are done: MKV / WebM, AVI, MTS / M2TS / MPG / VOB; VP8, ProRes, DNxHD, MPEG-1/2, Motion JPEG and our
+own MPEG-4 Part 2 (DivX / Xvid) decoder; playback through Apple's own engine for MP4 / MOV; sound in AVI and MPEG
+(PCM, MP2, MP3, AC-3, and our own IMA / MS ADPCM decoder).
 
-14. MPEG-4 Part 2 (DivX / Xvid): craft-libs has no decoder for it yet.
-15. Smooth playback on the Mac with Apple's own video engine (AVFoundation / VideoToolbox, graphics chip).
-15a. Sound in AVI and MPEG files: PCM, MP2 and AC-3 are switched on but not yet tried on a real file.
+14a. MPEG-4 Part 2 leftovers: global motion compensation (DivX "GMC") is an approximation, direct mode in
+     interlaced B pictures is not exact; data partitioning and shapes are refused. Needs a reference decoder to
+     check against before changing.
 
 ## Photos library and devices
-16. Copies taken out of the Photos library: name them by the date taken instead of Photos' code names.
-17. USB sticks and memory cards under Places while they are plugged in.
+Items 16 (copies out of the Photos library named by the date taken) and 17 (USB sticks and cards under Places,
+with Eject) are done.
 
-## Not available on macOS yet
-20. Undo of a move to the Trash (today: Put Back in Finder).
-
-## Housekeeping
-21. Old code comments that still mention "the Tauri app": reword.
-
-## Much later
-18. Printing directly (Save as PDF works).
-19. Setting the desktop wallpaper.
+## Done on macOS too
+Items 18 (printing through the macOS Print dialog), 19 (desktop wallpaper), 20 (Undo of a move to the Trash) and
+21 (old comments) are done.

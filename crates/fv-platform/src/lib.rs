@@ -31,9 +31,11 @@ pub use child::{ChildGuard, end_with_us, prepare_child};
 pub use gpu::{Gpu, gpus};
 pub use memory::total_ram;
 pub use recycle::{BinStatus, recycle_bin};
+#[cfg(target_os = "macos")]
+pub use recycle::trash_with_location;
 pub use rename::rename_no_replace;
 pub use space::free_space;
-pub use volumes::{KnownFolder, Volume, VolumeKind, known_folders, volumes};
+pub use volumes::{KnownFolder, Volume, VolumeKind, can_eject, eject, known_folders, volumes};
 pub use wallpaper::{WallStyle, current_wallpaper, set_wallpaper};
 
 /// Timestamps of a file as read from the filesystem.

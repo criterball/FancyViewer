@@ -111,6 +111,11 @@ pub fn to_rgba8(img: &Image, format: Format) -> Result<image::RgbaImage, String>
     image::RgbaImage::from_raw(w, h, data).ok_or_else(|| "bad buffer".to_string())
 }
 
+/// A camera RAW file developed from its sensor data (see [`crate::raw`]).
+pub fn decode_raw(bytes: &[u8], max_side: u32) -> Result<image::RgbaImage, String> {
+    crate::raw::develop(bytes, max_side)
+}
+
 /// One picture of an animation.
 pub struct Frame {
     pub image: image::RgbaImage,

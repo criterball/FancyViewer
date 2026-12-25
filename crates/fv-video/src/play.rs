@@ -1,4 +1,5 @@
-//! Playing a video: the pictures and the sound of an MP4 / MOV decoded on worker threads, ahead of time, into
+//! Playing a video (through the Mac's own engine when it can play the file, see `avf`): the pictures
+//! and the sound decoded on worker threads, ahead of time, into
 //! small queues the player takes from. Nothing here touches a screen or a speaker — the app shows the frames
 //! and sends the sound to the audio device (the sound is the clock, like FilmCraft's player).
 //!
@@ -121,6 +122,11 @@ pub fn pictures(path: &Path, from: f64, max_side: u32) -> Stream<Frame> {
         let p = path.to_path_buf();
         return spawn(4, move |tx, stop| crate::mf::pictures(&p, from, max_side, tx, stop));
     }
+    #[cfg(target_os = "macos")]
+    if crate::avf::enabled() && crate::avf::can_play(path) {
+        let p = path.to_path_buf();
+        return spawn(4, move |tx, stop| crate::avf::pictures(&p, from, max_side, tx, stop));
+    }
     pictures_rust(path, from, max_side)
 }
 
@@ -132,7 +138,7 @@ fn pictures_rust(path: &Path, from: f64, max_side: u32) -> Stream<Frame> {
         let Some(track) = media.video.as_ref() else { return };
         let start = track.key_before(track.packet_at(from));
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8);
-        let Ok(mut dec) = craft_video::TrackDecoder::with_threads(&track.params, threads) else { return };
+        let Ok(mut dec) = crate::TrackDecoder::with_threads(&track.params, threads) else { return };
         let send = |f: VideoFrame| -> bool {
             let t = f.pts.map_or(0.0, |p| track.secs(p));
             if t + 0.001 < from {
@@ -169,7 +175,50 @@ pub fn sound(path: &Path, from: f64) -> Option<Stream<Sound>> {
         let p = path.to_path_buf();
         return Some(spawn(16, move |tx, stop| crate::mf::sound(&p, from, tx, stop)));
     }
+    #[cfg(target_os = "macos")]
+    if crate::avf::enabled() && crate::avf::has_sound(path) {
+        let p = path.to_path_buf();
+        return Some(spawn(16, move |tx, stop| crate::avf::sound(&p, from, tx, stop)));
+    }
     sound_rust(path, from)
+}
+
+/// Our sound decoders: craft-audio's, and ADPCM from old camera AVI clips.
+enum SoundDecoder {
+    Craft(Box<craft_audio::TrackDecoder>),
+    Adpcm(crate::adpcm::Decoder),
+}
+
+impl SoundDecoder {
+    fn new(t: &crate::demux::Track, first: &[&[u8]]) -> Result<SoundDecoder, String> {
+        if let Some((tag @ (2 | 0x11), block)) = t.wave {
+            let p = &t.params;
+            return crate::adpcm::Decoder::new(
+                tag,
+                p.channels.unwrap_or(1),
+                p.sample_rate.unwrap_or(0),
+                block,
+                &p.extradata,
+            )
+            .map(SoundDecoder::Adpcm);
+        }
+        craft_audio::TrackDecoder::new(&t.params, first).map(|d| SoundDecoder::Craft(Box::new(d))).map_err(|e| e.to_string())
+    }
+
+    fn preroll(&self) -> usize {
+        match self {
+            SoundDecoder::Craft(d) => d.preroll(),
+            SoundDecoder::Adpcm(_) => 0,
+        }
+    }
+
+    /// The sample rate and the samples of each channel.
+    fn decode(&mut self, packet: &[u8]) -> Result<(u32, Vec<Vec<f32>>), String> {
+        match self {
+            SoundDecoder::Craft(d) => d.decode(packet).map(|b| (b.sample_rate, b.channels)).map_err(|e| e.to_string()),
+            SoundDecoder::Adpcm(d) => Ok((d.rate(), d.decode(packet))),
+        }
+    }
 }
 
 fn sound_rust(path: &Path, from: f64) -> Option<Stream<Sound>> {
@@ -182,10 +231,21 @@ fn sound_rust(path: &Path, from: f64) -> Option<Stream<Sound>> {
     {
         let file = std::fs::File::open(&path).ok()?;
         let media = Media::open(&file).ok()?;
-        let t = media.audio.as_ref()?;
+        let debug = std::env::var_os("FV_VIDEO_DEBUG").is_some();
+        let Some(t) = media.audio.as_ref() else {
+            if debug {
+                eprintln!("{}: no sound track found", path.display());
+            }
+            return None;
+        };
         let first = first_packets(&media, &file);
         let refs: Vec<&[u8]> = first.iter().map(Vec::as_slice).collect();
-        craft_audio::TrackDecoder::new(&t.params, &refs).ok()?;
+        if let Err(e) = SoundDecoder::new(t, &refs) {
+            if debug {
+                eprintln!("{}: sound {:?} not played: {e}", path.display(), t.params.codec);
+            }
+            return None;
+        }
     }
     Some(spawn(16, move |tx, stop| {
         let Ok(file) = std::fs::File::open(&path) else { return };
@@ -193,7 +253,7 @@ fn sound_rust(path: &Path, from: f64) -> Option<Stream<Sound>> {
         let Some(track) = media.audio.as_ref() else { return };
         let first = first_packets(&media, &file);
         let refs: Vec<&[u8]> = first.iter().map(Vec::as_slice).collect();
-        let Ok(mut dec) = craft_audio::TrackDecoder::new(&track.params, &refs) else { return };
+        let Ok(mut dec) = SoundDecoder::new(track, &refs) else { return };
         // Start a little early (decoders need a packet or two to settle), then trim to `from`.
         let start = track.packet_at(from).saturating_sub(dec.preroll().max(2));
         for i in start..track.packets.len() {
@@ -201,9 +261,9 @@ fn sound_rust(path: &Path, from: f64) -> Option<Stream<Sound>> {
                 return;
             }
             let Ok(packet) = media.read(&file, Kind::Audio, i) else { continue };
-            let Ok(buf) = dec.decode(&packet) else { continue };
-            let rate = buf.sample_rate.max(1);
-            let n = buf.channels.first().map_or(0, Vec::len);
+            let Ok((rate, channels)) = dec.decode(&packet) else { continue };
+            let rate = rate.max(1);
+            let n = channels.first().map_or(0, Vec::len);
             if n == 0 {
                 continue;
             }
@@ -213,9 +273,9 @@ fn sound_rust(path: &Path, from: f64) -> Option<Stream<Sound>> {
             if skip >= n {
                 continue;
             }
-            let (l, r) = match buf.channels.len() {
-                1 => (&buf.channels[0], &buf.channels[0]),
-                _ => (&buf.channels[0], &buf.channels[1]),
+            let (l, r) = match channels.len() {
+                1 => (&channels[0], &channels[0]),
+                _ => (&channels[0], &channels[1]),
             };
             let mut stereo = Vec::with_capacity((n - skip) * 2);
             for k in skip..n {

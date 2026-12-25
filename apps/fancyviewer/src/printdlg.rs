@@ -12,7 +12,11 @@ use std::sync::mpsc::{Receiver, channel};
 
 enum Done {
     Preview { page: image::RgbImage, pages: usize },
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     Printed(bool),
+    /// macOS: the pages as a PDF in a temporary file, for the Print dialog (which must open on this thread).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    PrintPdf(PathBuf, String),
     Saved(PathBuf),
     Failed(String),
 }
@@ -133,6 +137,15 @@ impl PrintDlg {
                     }
                     Done::Printed(true) => out = Outcome::Closed(Some("Sent to the printer.".into())),
                     Done::Printed(false) => {}
+                    Done::PrintPdf(pdf, title) => {
+                        #[cfg(target_os = "macos")]
+                        match fv_platform::print::print_pdf(&pdf, &title) {
+                            Ok(true) => out = Outcome::Closed(Some("Sent to the printer.".into())),
+                            Ok(false) => {}
+                            Err(e) => self.error = Some(e),
+                        }
+                        let _ = (std::fs::remove_file(&pdf), title);
+                    }
                     Done::Saved(p) => {
                         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         out = Outcome::Closed(Some(format!(
@@ -280,7 +293,21 @@ impl PrintDlg {
                                 .map(|n| n.to_string_lossy().into_owned())
                                 .unwrap_or_default()
                         );
+                        #[cfg(target_os = "macos")]
+                        let paper = self.paper;
                         self.job_rx = Some(self.draw_job(ctx, 300.0, move |pages| {
+                            // macOS prints the PDF of the pages through its own Print dialog.
+                            #[cfg(target_os = "macos")]
+                            {
+                                let tmp = std::env::temp_dir().join(format!("fancyviewer-print-{}.pdf", std::process::id()));
+                                match fv_app::print::pdf(&pages, paper).and_then(|pdf| {
+                                    std::fs::write(&tmp, pdf).map_err(|e| format!("The pages could not be prepared: {e}"))
+                                }) {
+                                    Ok(()) => Done::PrintPdf(tmp, title),
+                                    Err(e) => Done::Failed(e),
+                                }
+                            }
+                            #[cfg(not(target_os = "macos"))]
                             match fv_app::print::print(&pages, &title, 0) {
                                 Ok(sent) => Done::Printed(sent),
                                 Err(e) => Done::Failed(e),

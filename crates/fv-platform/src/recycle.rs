@@ -221,3 +221,19 @@ mod probe {
         }
     }
 }
+
+/// macOS: move `path` to the Trash and say where it went, so it can be moved back (Undo).
+#[cfg(target_os = "macos")]
+pub fn trash_with_location(path: &Path) -> Result<std::path::PathBuf, String> {
+    use objc2_foundation_03::{NSFileManager, NSString, NSURL};
+    let abs = std::path::absolute(path).map_err(|e| e.to_string())?;
+    let text = abs.to_str().ok_or("The path is not valid text.")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(text));
+    let mut out = None;
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, Some(&mut out))
+        .map_err(|e| e.localizedDescription().to_string())?;
+    out.and_then(|u| u.path())
+        .map(|p| std::path::PathBuf::from(p.to_string()))
+        .ok_or_else(|| "macOS did not say where in the Trash it went.".into())
+}

@@ -23,4 +23,14 @@ workspace = true
 
 [dev-dependencies]
 # Only for the `clips` example, which writes test videos.
-craft-video = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", features = ["h264-encode"] }
+craft-video = { git = "https://github.com/storytold/craft-libs", rev = "77c7c62345c1f4213f59a07d9fdc156ecde0b540", features = ["h264-encode", "mpeg4"] }
+
+# The Mac's own video engine (AVFoundation, decoding on the graphics chip through VideoToolbox);
+# objc2 0.6 like eframe and fv-platform's PhotoKit code.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSString", "NSURL", "NSDictionary", "NSValue", "NSError", "NSObject"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVMediaFormat", "AVAudioSettings", "objc2-core-media", "objc2-core-foundation"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMSampleBuffer", "CMTime", "CMTimeRange", "CMBlockBuffer", "CMBase", "CMFormatDescription", "objc2-core-video"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVReturn", "CVBase"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFNumber", "CFString", "CFDictionary", "CFCGTypes"] }

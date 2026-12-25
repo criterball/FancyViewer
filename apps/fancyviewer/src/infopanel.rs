@@ -1,4 +1,4 @@
-//! The viewer's information fly-out: File facts, then three tabs like the Tauri app — EXIF (a summary of the
+//! The viewer's information fly-out: File facts, then three tabs — EXIF (a summary of the
 //! useful tags), All tags (searchable), Edit (date taken, title, description, keywords, author, copyright,
 //! JPEG comment, GPS position). Reading is FancyViewer's own code, writing uses the ExifTool that ships with
 //! FancyViewer (both through `fv_app::meta`, on a worker thread); a write keeps a verified backup, so Cmd+Z in

@@ -1,6 +1,5 @@
 //! Folder listings for the File browser. Names, sizes and dates only: listing never reads file
 //! contents, so it stays fast for 10 000 files and never touches a damaged file.
-//! (Same rules as the Tauri app's `browse.rs`; the two will share one crate once the move is done.)
 
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -38,7 +37,7 @@ pub fn kind_of(ext: &str) -> Kind {
         "stl" | "3mf" | "obj" | "ply" | "gltf" | "glb" => Kind::Image,
         "cr2" | "cr3" | "crw" | "nef" | "nrw" | "dng" | "arw" | "srf" | "sr2" | "orf" | "pef" | "rw2" | "raf"
         | "3fr" | "erf" | "kdc" | "mrw" | "srw" | "x3f" | "rwl" | "iiq" => Kind::Raw,
-        "mp4" | "m4v" | "mov" | "qt" | "3gp" | "3g2" | "avi" | "mkv" | "wmv" | "asf" | "mpg" | "mpeg" | "vob"
+        "mp4" | "m4v" | "mov" | "qt" | "3gp" | "3g2" | "avi" | "divx" | "mkv" | "wmv" | "asf" | "mpg" | "mpeg" | "vob"
         | "mts" | "m2ts" | "ts" | "webm" | "flv" | "mod" | "tod" => Kind::Video,
         "mp3" | "wav" | "flac" | "m4a" | "aac" | "ogg" | "oga" | "opus" | "wma" | "aif" | "aiff" | "amr" => Kind::Audio,
         _ => Kind::Other,
@@ -305,8 +304,7 @@ pub fn subfolders(folder: &Path) -> Vec<(String, PathBuf)> {
     out
 }
 
-/// Thumbnail cache key: location + size + modified time. Byte for byte the Tauri app's key, so
-/// both apps share the thumbnails in `FancyViewerData\cache`.
+/// Thumbnail cache key: location + size + modified time (the thumbnails in `FancyViewerData/cache`).
 pub fn cache_key(p: &Path, m: &std::fs::Metadata) -> String {
     fv_app::thumb_key(p, m)
 }
@@ -363,8 +361,8 @@ mod tests {
     }
 
     #[test]
-    fn same_cache_key_as_the_tauri_app() {
-        // The Tauri app hashes exactly these bytes; a changed file must change the key.
+    fn cache_key_is_stable_and_follows_changes() {
+        // The key must stay the same across versions (old thumbnails stay valid); a changed file must change it.
         let d = std::env::temp_dir().join(format!("csn_key_{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let f = d.join("x.jpg");

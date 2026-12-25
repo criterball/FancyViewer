@@ -1,8 +1,8 @@
-//! Printing photos: the page layouts of the Tauri app's print dialog — one photo per page (the page turns to
+//! Printing photos: the page layouts of the print dialog — one photo per page (the page turns to
 //! the photo), two or four per page, or exact photo sizes (9 × 13 … 20 × 30 cm, with dashed cut guides) —
 //! fit or fill, optional captions, A4 or Letter, a margin. Each page is drawn at 300 dpi and written as a
-//! small PDF (one JPEG per page), which can be saved as a file; printing goes through the Windows Print
-//! dialog (`fv_platform::print`). Captions are drawn by the caller (the UI owns the font).
+//! small PDF (one JPEG per page), which can be saved as a file; printing goes through the system's Print
+//! dialog (`fv_platform::print`: Windows takes the page pictures, macOS the PDF). Captions are drawn by the caller (the UI owns the font).
 
 use crate::{Res, err};
 use image::{Rgb, RgbImage, imageops};

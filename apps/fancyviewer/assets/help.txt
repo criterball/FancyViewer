@@ -10,7 +10,7 @@ FancyViewer is portable: its settings and thumbnails are kept in the `FancyViewe
 ## browse | The File browser
 The browser shows **all** files of a folder, so nothing gets missed. Use *Show* at the top to see only pictures with a number of stars, tagged files, or names containing some text. **S**, **M** and **L** change the thumbnail size; Tiles, List and Details show more about each file.
 
-Right-click files for copy, move, rename and delete. Almost everything can be undone with Cmd+Z, except *Delete permanently*. Files moved to the Trash can be put back from the Trash in Finder (select them and choose *Put Back*).
+Right-click files for copy, move, rename and delete. Almost everything can be undone with Cmd+Z, except *Delete permanently*. Files moved to the Trash come back with Cmd+Z too (or drag them out of the Trash in Finder).
 
 **The folder tree:** click the small arrow in front of a folder, or double-click its name, to open or close it. **Collapse all** at the top of the tree closes every open folder; the way to the folder you are in stays open. **A−** and **A+** next to it (or Cmd+− and Cmd+=) make all text smaller or bigger; the size is remembered.
 
@@ -22,7 +22,7 @@ Right-click files for copy, move, rename and delete. Almost everything can be un
 
 **What is remembered:** the window's size and place, how wide the folder tree may get, the text size and your favourites are kept when FancyViewer closes. The folder you had open is only opened again if you switch on *Settings → Starting → Remember the last used folder* (off at first); the tree always starts closed.
 
-**Photos library:** the library of Apple's Photos app appears under *Places*. FancyViewer shows all its pictures and videos in one list, named and sorted by the date they were taken. FancyViewer never changes the library's files itself, because that could damage it: nothing there is moved, renamed or given stars. **Deleting** works through Photos: Move to Trash or Delete permanently asks Photos to delete the pictures, macOS asks you to confirm (the first time also whether FancyViewer may use your photo library), and they go to Photos' *Recently Deleted* album, where you can recover them for 30 days. To work with a picture, copy it to another folder first (Cmd+C, open the folder, Cmd+V). Pictures kept only in iCloud ("Optimize Mac Storage") are not on the Mac and do not appear.
+**Photos library:** the library of Apple's Photos app appears under *Places*. FancyViewer shows all its pictures and videos in one list, named and sorted by the date they were taken. FancyViewer never changes the library's files itself, because that could damage it: nothing there is moved, renamed or given stars. **Deleting** works through Photos: Move to Trash or Delete permanently asks Photos to delete the pictures, macOS asks you to confirm (the first time also whether FancyViewer may use your photo library), and they go to Photos' *Recently Deleted* album, where you can recover them for 30 days. To work with a picture, copy it to another folder first (Cmd+C, open the folder, Cmd+V): the copy is named by the date it was taken, for example "2023-05-01 14.22.05.heic" (pictures without a date keep their own name). Pictures kept only in iCloud ("Optimize Mac Storage") are not on the Mac and do not appear.
 
 **Videos** get a thumbnail and play in the viewer: MP4 and MOV from phones and cameras, MKV and WebM, AVI, and MTS / M2TS / TS / MPG / VOB from camcorders and DVDs. The picture can be H.264, HEVC, VP8, VP9, AV1, MPEG-1/2, Motion JPEG, ProRes or DNxHD; DivX / Xvid (MPEG-4 Part 2) is not read yet.
 
@@ -40,7 +40,7 @@ The picture fills the screen. Move the mouse to an edge to open a panel:
 - **top:** all pictures of the folder as a strip
 - **bottom:** previous / next and zoom
 
-**Deleting:** the Delete key (⌫) moves the picture on screen, or the pictures selected in the browser, to the Trash. FancyViewer asks first; tick *Don't ask me again* to skip the question from then on (*Settings → Deleting* turns it back on). Cmd+Z in the browser, or Put Back in the Trash, brings them back. Cmd+Option+⌫ deletes permanently and always asks.
+**Deleting:** the Delete key (⌫) moves the picture on screen, or the pictures selected in the browser, to the Trash. FancyViewer asks first; tick *Don't ask me again* to skip the question from then on (*Settings → Deleting* turns it back on). Cmd+Z in the browser brings them back (or drag them out of the Trash in Finder). Cmd+Option+⌫ deletes permanently and always asks.
 
 **Moving around:** ← → previous / next picture, Cmd+← Cmd+→ first / last picture of the folder, ↑ ↓ the previous / next folder beside this one (folders without pictures are skipped). The mouse wheel also goes to the next and previous picture.
 

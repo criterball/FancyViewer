@@ -1,5 +1,5 @@
 //! Histogram of the photo in the viewer (Ctrl+H): red, green, blue and brightness, worked out by the loader
-//! from the same 1280-pixel preview the viewer shows first (the Tauri app's `histogram.rs` rules).
+//! from the same 1280-pixel preview the viewer shows first.
 
 use crate::{bold, colors};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Shape, Stroke, pos2, vec2};

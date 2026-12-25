@@ -1,4 +1,4 @@
-//! "Contact sheet, PDF or ZIP…" in the browser, like the Tauri app's Create dialog: a contact sheet as a
+//! "Contact sheet, PDF or ZIP…" in the browser: a contact sheet as a
 //! picture (one or more pages), one picture joined from several (a strip), a PDF with a photo per page, or a
 //! ZIP to send. The new file goes next to the first file; nothing is replaced; Ctrl+Z removes it again.
 //! The layouts are calculated here and the text (title, captions) drawn with the FancyViewer font.

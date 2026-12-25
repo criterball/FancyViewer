@@ -46,6 +46,40 @@ pub fn volumes() -> Vec<Volume> {
     imp::volumes()
 }
 
+/// Can [`eject`] take this volume away (a USB stick, card, disk, disk image or network share)?
+pub fn can_eject(v: &Volume) -> bool {
+    cfg!(target_os = "macos")
+        && v.path != Path::new("/")
+        && matches!(v.kind, VolumeKind::Removable | VolumeKind::Optical | VolumeKind::DiskImage | VolumeKind::Network)
+}
+
+/// Eject a volume so it can be unplugged (macOS's disk tool; it refuses while a program still uses it).
+/// Blocks for a moment: call it from a worker thread.
+pub fn eject(v: &Volume) -> Result<(), String> {
+    if !can_eject(v) {
+        return Err("This drive cannot be ejected from FancyViewer.".into());
+    }
+    // A network share is only disconnected; a disk is ejected, with its other volumes.
+    let verb = if v.kind == VolumeKind::Network { "unmount" } else { "eject" };
+    let out = std::process::Command::new("/usr/sbin/diskutil")
+        .arg(verb)
+        .arg(&v.path)
+        .output()
+        .map_err(|e| format!("The disk tool did not start: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let text = if text.is_empty() { String::from_utf8_lossy(&out.stdout).trim().to_string() } else { text };
+    Err(if text.to_lowercase().contains("in use") || text.to_lowercase().contains("busy") {
+        "A program is still using it. Close the files on it and try again.".into()
+    } else if text.is_empty() {
+        "macOS did not eject it.".into()
+    } else {
+        text
+    })
+}
+
 /// The user's standard folders that exist on this computer.
 pub fn known_folders() -> Vec<KnownFolder> {
     imp::known_folders().into_iter().filter(|k| k.path.is_dir()).collect()
@@ -475,4 +509,19 @@ mod tests {
         assert_eq!(imp::wanted("/proc", "proc"), None);
         assert_eq!(imp::wanted("/boot/efi", "vfat"), None);
     }
+}
+
+/// With a disk image mounted at `FV_EJECT_TEST` (e.g. `hdiutil attach`):
+/// `FV_EJECT_TEST=/Volumes/X cargo test -p fv-platform eject_a_disk_image -- --ignored`.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+#[ignore]
+fn eject_a_disk_image() {
+    let Some(p) = std::env::var_os("FV_EJECT_TEST").map(PathBuf::from) else { return };
+    let v = volumes().into_iter().find(|v| v.path == p).expect("mounted");
+    assert_eq!(v.kind, VolumeKind::DiskImage);
+    assert!(can_eject(&v));
+    eject(&v).unwrap();
+    assert!(!volumes().iter().any(|v| v.path == p), "still there");
+    assert!(eject(&Volume { path: "/".into(), label: String::new(), kind: VolumeKind::Fixed, total: None, free: None }).is_err());
 }

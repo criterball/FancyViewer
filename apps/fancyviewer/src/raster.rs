@@ -1,6 +1,6 @@
 //! Drawing into pictures without a browser: text in the FancyViewer UI font (ab_glyph), thick lines, boxes,
 //! ovals, arrows. Used for "Draw / text" in Retouch (a layer the size of the picture) and for the text
-//! watermark (a PNG the effects code places on the photo). Replaces the web canvas the Tauri app drew with.
+//! watermark (a PNG the effects code places on the photo).
 
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont};
 use image::{Rgba, RgbaImage};

@@ -62,6 +62,8 @@ pub enum Undo {
         items: Vec<PathBuf>,
         at: i64,
     },
+    /// macOS: moved into the Trash, (original place, place in the Trash).
+    TrashedTo(Vec<(PathBuf, PathBuf)>),
     /// An edited picture took the original's place; the original waits in `backup`.
     Replaced {
         edited: PathBuf,
@@ -366,7 +368,11 @@ fn transfer(
             fail(&mut rep, "It is already in this folder.".into());
             continue;
         }
-        let dst = free_name(dest_dir, &name);
+        // Files copied out of the Photos library are named by their date taken instead of Photos' code names.
+        let new_name = (mode == Mode::Copy && in_photos_library(src) && src.is_file())
+            .then(|| crate::batch::photos_copy_name(src))
+            .flatten();
+        let dst = free_name(dest_dir, new_name.as_deref().unwrap_or(&name));
         if mode == Mode::Move && !force_copy {
             match fv_platform::rename_no_replace(src, &dst) {
                 Ok(()) => {
@@ -547,6 +553,32 @@ pub(crate) fn undo_op(op: Undo) -> Result<String, String> {
         }
         Undo::Trashed { items, at } => {
             restore_trashed(&items, at).map(|n| format!("{n} restored from the Recycle Bin."))
+        }
+        Undo::TrashedTo(pairs) => {
+            let (mut back, mut problems) = (0, Vec::new());
+            for (original, in_trash) in pairs {
+                let name = original.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                if fs::symlink_metadata(&in_trash).is_err() {
+                    problems.push(format!("“{name}” is no longer in the Trash"));
+                    continue;
+                }
+                let Some(dir) = original.parent() else { continue };
+                if !dir.is_dir() {
+                    problems.push(format!("the folder of “{name}” is gone"));
+                    continue;
+                }
+                // Never over a file that took its name in the meantime.
+                let target = free_name(dir, &name);
+                match fv_platform::rename_no_replace(&in_trash, &target) {
+                    Ok(()) => back += 1,
+                    Err(e) => problems.push(format!("“{name}”: {e}")),
+                }
+            }
+            if problems.is_empty() {
+                Ok(format!("{back} put back from the Trash."))
+            } else {
+                Err(format!("{back} put back from the Trash; {}.", problems.join("; ")))
+            }
         }
         Undo::Replaced { edited, original, backup } => {
             if !backup.exists() {
@@ -737,6 +769,24 @@ pub fn delete(items: &[PathBuf], permanent: bool) -> Res<OpReport> {
                     .push((p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), e.to_string())),
             }
         }
+    } else if cfg!(target_os = "macos") {
+        // Each item's place in the Trash is kept, so Cmd+Z can move it back.
+        #[cfg(target_os = "macos")]
+        {
+            let mut pairs = Vec::new();
+            for p in items {
+                match fv_platform::trash_with_location(p) {
+                    Ok(to) => pairs.push((std::path::absolute(p).unwrap_or_else(|_| p.clone()), to)),
+                    Err(e) => rep
+                        .failed
+                        .push((p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), e)),
+                }
+            }
+            rep.done = pairs.len();
+            if !pairs.is_empty() {
+                push(Op { label: format!("Move {} item(s) to the Trash", pairs.len()), undo: Undo::TrashedTo(pairs) });
+            }
+        }
     } else {
         let at = crate::now_unix();
         trash::delete_all(items).map_err(|e| format!("Could not move to the Trash: {e}"))?;
@@ -823,6 +873,80 @@ mod tests {
         assert!(guard(&lib).is_err(), "nothing inside the Photos library may be changed");
         assert!(guard(&d.path().join("Photos Library.photoslibrary")).is_err());
         assert!(!in_photos_library(&d.path().join("photoslibrary-notes/x.jpg")));
+    }
+
+    /// A tiny JPEG whose EXIF says it was taken at `date` ("YYYY:MM:DD hh:mm:ss").
+    fn jpeg_taken(date: &str) -> Vec<u8> {
+        let mut t = b"II*\0".to_vec();
+        t.extend(8u32.to_le_bytes());
+        // IFD0: one entry, the pointer to the EXIF IFD at 26.
+        t.extend(1u16.to_le_bytes());
+        t.extend([0x69, 0x87, 4, 0]);
+        t.extend(1u32.to_le_bytes());
+        t.extend(26u32.to_le_bytes());
+        t.extend(0u32.to_le_bytes());
+        // EXIF IFD: DateTimeOriginal, 20 ASCII bytes at 44.
+        t.extend(1u16.to_le_bytes());
+        t.extend([0x03, 0x90, 2, 0]);
+        t.extend(20u32.to_le_bytes());
+        t.extend(44u32.to_le_bytes());
+        t.extend(0u32.to_le_bytes());
+        t.extend(date.as_bytes());
+        t.push(0);
+        let mut j = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        j.extend(((t.len() + 8) as u16).to_be_bytes());
+        j.extend(b"Exif\0\0");
+        j.extend(&t);
+        j.extend([0xFF, 0xD9]);
+        j
+    }
+
+    #[test]
+    fn copies_out_of_the_photos_library_are_named_by_date_taken() {
+        let d = tempfile::tempdir().unwrap();
+        let orig = d.path().join("Photos Library.photoslibrary/originals/A");
+        fs::create_dir_all(&orig).unwrap();
+        let a = orig.join("A1B2C3D4-0000-1111-2222-333344445555.jpeg");
+        let b = orig.join("FFEEDDCC-0000-1111-2222-333344445555.jpeg");
+        let undated = orig.join("00000000-0000-1111-2222-333344445555.png");
+        fs::write(&a, jpeg_taken("2024:07:13 14:05:22")).unwrap();
+        fs::write(&b, jpeg_taken("2024:07:13 14:05:22")).unwrap(); // same second
+        fs::write(&undated, b"\x89PNG\r\n\x1a\n").unwrap();
+        let dest = d.path().join("dest");
+        fs::create_dir(&dest).unwrap();
+        let (rep, _) = job_run(&[a.clone(), b, undated], &dest, Mode::Copy, false);
+        assert_eq!(rep.done, 3, "{:?}", rep.failed);
+        assert!(dest.join("2024-07-13 14.05.22.jpeg").is_file());
+        assert!(dest.join("2024-07-13 14.05.22 (2).jpeg").is_file());
+        assert!(dest.join("00000000-0000-1111-2222-333344445555.png").is_file(), "no date: name kept");
+        // Elsewhere names stay as they are.
+        let plain = d.path().join("IMG_1.jpeg");
+        fs::write(&plain, jpeg_taken("2024:07:13 14:05:22")).unwrap();
+        job_run(&[plain], &dest, Mode::Copy, false);
+        assert!(dest.join("IMG_1.jpeg").is_file());
+    }
+
+    /// macOS: Trash and Cmd+Z put a file back. Uses the real Trash, so it only runs when asked, in a folder
+    /// FancyViewer may change: `FV_TRASH_TEST_DIR=<folder> cargo test -p fv-app trash_and_undo -- --ignored`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore]
+    fn trash_and_undo_puts_it_back() {
+        let Some(dir) = std::env::var_os("FV_TRASH_TEST_DIR").map(PathBuf::from) else { return };
+        let _l = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        fs::create_dir_all(&dir).unwrap();
+        let f = dir.join(format!("fv-trash-test-{}.txt", std::process::id()));
+        fs::write(&f, b"keep me").unwrap();
+        let rep = delete(std::slice::from_ref(&f), false).unwrap();
+        assert_eq!(rep.done, 1, "{:?}", rep.failed);
+        assert!(!f.exists());
+        let Undo::TrashedTo(pairs) = take_last_for_test() else { panic!("not a Trash undo") };
+        let in_trash = pairs[0].1.clone();
+        assert!(in_trash.exists(), "{}", in_trash.display());
+        undo_for_test(Undo::TrashedTo(pairs)).unwrap();
+        assert_eq!(fs::read(&f).unwrap(), b"keep me");
+        assert!(!in_trash.exists());
+        fs::remove_file(&f).unwrap();
     }
 
     fn tree(base: &Path) -> PathBuf {

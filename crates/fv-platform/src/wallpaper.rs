@@ -1,5 +1,6 @@
 //! The desktop wallpaper: read the current one (so it can be put back) and set a
-//! picture file with a style. Windows only for now; elsewhere it says so.
+//! picture file with a style. Windows and macOS (every screen; Tile and Span are Windows' own,
+//! macOS shows those as Fill); elsewhere it says so.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -152,7 +153,88 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::*;
+    use objc2_06::rc::Retained;
+    use objc2_06::runtime::AnyObject;
+    use objc2_06::MainThreadMarker;
+    use objc2_app_kit_03::{
+        NSImageScaling, NSScreen, NSWorkspace, NSWorkspaceDesktopImageAllowClippingKey, NSWorkspaceDesktopImageScalingKey,
+    };
+    use objc2_foundation_03::{NSDictionary, NSNumber, NSString, NSURL};
+
+    /// Run `f` on the main thread (AppKit's screens live there) and wait for it.
+    fn on_main<T: Send>(f: impl FnOnce(MainThreadMarker) -> T + Send) -> T {
+        if let Some(mtm) = MainThreadMarker::new() {
+            return f(mtm);
+        }
+        let mut out = None;
+        dispatch2::DispatchQueue::main().exec_sync(|| {
+            let mtm = MainThreadMarker::new().expect("the main queue runs on the main thread");
+            out = Some(f(mtm));
+        });
+        out.expect("the main queue ran the work")
+    }
+
+    fn style_of(options: Option<&NSDictionary<NSString, AnyObject>>) -> WallStyle {
+        let num = |key: &NSString| {
+            options.and_then(|o| o.objectForKey(key)).and_then(|v| v.downcast::<NSNumber>().ok()).map(|n| n.unsignedIntegerValue())
+        };
+        // SAFETY: the keys are AppKit's constant strings.
+        let (scaling, clip) =
+            unsafe { (num(NSWorkspaceDesktopImageScalingKey), num(NSWorkspaceDesktopImageAllowClippingKey)) };
+        match (scaling.map(NSImageScaling), clip.unwrap_or(1) != 0) {
+            (Some(NSImageScaling::ScaleAxesIndependently), _) => WallStyle::Stretch,
+            (Some(NSImageScaling::ScaleNone), _) => WallStyle::Center,
+            (Some(NSImageScaling::ScaleProportionallyUpOrDown), false) => WallStyle::Fit,
+            _ => WallStyle::Fill,
+        }
+    }
+
+    pub fn current() -> io::Result<(PathBuf, WallStyle)> {
+        on_main(|mtm| {
+            let screen = NSScreen::mainScreen(mtm).ok_or_else(|| io::Error::other("no screen"))?;
+            let ws = NSWorkspace::sharedWorkspace();
+            let url = ws.desktopImageURLForScreen(&screen).ok_or_else(|| io::Error::other("no wallpaper"))?;
+            let path = url.path().map(|p| PathBuf::from(p.to_string())).unwrap_or_default();
+            Ok((path, style_of(ws.desktopImageOptionsForScreen(&screen).as_deref())))
+        })
+    }
+
+    pub fn set(file: &Path, style: WallStyle) -> io::Result<()> {
+        let abs = std::path::absolute(file)?;
+        let path = abs.to_str().ok_or_else(|| io::Error::other("the path is not valid text"))?.to_string();
+        on_main(move |mtm| {
+            let url = NSURL::fileURLWithPath(&NSString::from_str(&path));
+            let (scaling, clip) = match style {
+                WallStyle::Fit => (NSImageScaling::ScaleProportionallyUpOrDown, false),
+                WallStyle::Stretch => (NSImageScaling::ScaleAxesIndependently, false),
+                WallStyle::Center => (NSImageScaling::ScaleNone, false),
+                WallStyle::Fill | WallStyle::Tile | WallStyle::Span => (NSImageScaling::ScaleProportionallyUpOrDown, true),
+            };
+            let any = |n: Retained<NSNumber>| -> Retained<AnyObject> {
+                Retained::into_super(Retained::into_super(Retained::into_super(n)))
+            };
+            let values = [any(NSNumber::new_usize(scaling.0)), any(NSNumber::new_bool(clip))];
+            // SAFETY: AppKit's constant keys.
+            let keys: [&NSString; 2] = unsafe { [NSWorkspaceDesktopImageScalingKey, NSWorkspaceDesktopImageAllowClippingKey] };
+            let vals: [&AnyObject; 2] = [&values[0], &values[1]];
+            let options = NSDictionary::from_slices(&keys, &vals);
+            let ws = NSWorkspace::sharedWorkspace();
+            let mut ok = false;
+            for screen in NSScreen::screens(mtm).iter() {
+                // SAFETY: a file URL, a live screen and a dictionary of the documented keys.
+                unsafe { ws.setDesktopImageURL_forScreen_options_error(&url, &screen, &options) }
+                    .map_err(|e| io::Error::other(e.localizedDescription().to_string()))?;
+                ok = true;
+            }
+            if ok { Ok(()) } else { Err(io::Error::other("no screen")) }
+        })
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
     fn not_yet() -> io::Error {

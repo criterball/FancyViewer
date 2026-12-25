@@ -60,7 +60,7 @@ impl ThumbSize {
             ThumbSize::L => 270.0,
         }
     }
-    /// Cached thumbnail size: the Tauri app's sizes, so both share the cache.
+    /// Cached thumbnail size (kept the same across versions, so old thumbnails stay valid).
     fn pixels(self) -> u32 {
         match self {
             ThumbSize::S | ThumbSize::M => fv_thumb::DEFAULT_SIZE,
@@ -138,6 +138,8 @@ struct App {
     /// by a background thread every few seconds (a share that does not answer cannot freeze the window).
     drives: Vec<fv_platform::Volume>,
     drives_rx: Option<std::sync::mpsc::Receiver<Vec<fv_platform::Volume>>>,
+    /// A drive being ejected: its name and macOS's answer.
+    eject_rx: Option<std::sync::mpsc::Receiver<(String, Result<(), String>)>>,
     nav: Option<PathBuf>,
     viewer: Option<viewer::Viewer>,
     editor: editor::Editor,
@@ -240,6 +242,7 @@ impl App {
             places,
             drives: Vec::new(),
             drives_rx: Some(watch_drives(cc.egui_ctx.clone())),
+            eject_rx: None,
             nav: None,
             viewer: None,
             editor: editor::Editor::new(cc.egui_ctx.clone()),
@@ -572,6 +575,53 @@ impl App {
         let _ = std::fs::write(d.out_file(), lines.join("\n") + "\n");
     }
 
+    /// A new list of drives. When the folder shown was on a drive that went away (unplugged or ejected),
+    /// go to Pictures instead of showing a folder that is no longer there.
+    fn drives_changed(&mut self, now: Vec<fv_platform::Volume>) {
+        let gone: Vec<fv_platform::Volume> =
+            self.drives.iter().filter(|d| !now.iter().any(|n| n.path == d.path)).cloned().collect();
+        self.drives = now;
+        let shown = self.listing.as_ref().map(|l| l.path.clone());
+        if let Some(d) = gone.iter().find(|d| shown.as_ref().is_some_and(|p| p.starts_with(&d.path))) {
+            let name = if d.label.is_empty() { d.path.display().to_string() } else { d.label.clone() };
+            let home = fv_platform::known_folders().into_iter().next().map(|k| k.path);
+            if let Some(h) = home {
+                self.nav = Some(h);
+            }
+            if self.eject_rx.is_none() {
+                self.note = Some((format!("“{name}” is no longer connected."), std::time::Instant::now()));
+            }
+        }
+        for d in &gone {
+            self.tree.retain(|p, _| !p.starts_with(&d.path));
+        }
+    }
+
+    /// Eject a drive (right-click it under Places) on a worker thread.
+    fn eject(&mut self, path: &Path, ctx: &egui::Context) {
+        let Some(v) = self.drives.iter().find(|d| d.path == path).cloned() else { return };
+        if self.eject_rx.is_some() {
+            return;
+        }
+        let name = if v.label.is_empty() { v.path.display().to_string() } else { v.label.clone() };
+        // Nothing of ours may hold the drive: leave it first.
+        if self.listing.as_ref().is_some_and(|l| l.path.starts_with(&v.path))
+            && let Some(h) = fv_platform::known_folders().into_iter().next()
+        {
+            self.nav = Some(h.path);
+        }
+        self.note = Some((format!("Ejecting “{name}”…"), std::time::Instant::now()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            // Give the folder change a moment so its listing no longer holds the drive.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let _ = tx.send((name, fv_platform::eject(&v)));
+            ctx.request_repaint();
+        });
+        self.eject_rx = Some(rx);
+    }
+
     /// Ctrl+Z in the browser: undo the newest file operation (a save, a copy …) on a worker thread.
     fn start_undo(&mut self, ctx: &egui::Context) {
         if self.undo_rx.is_some() {
@@ -653,7 +703,15 @@ impl eframe::App for App {
         self.take_finished(&ctx);
         self.photos_answer();
         if let Some(d) = self.drives_rx.as_ref().and_then(|rx| rx.try_iter().last()) {
-            self.drives = d;
+            self.drives_changed(d);
+        }
+        if let Some((name, r)) = self.eject_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.eject_rx = None;
+            let msg = match r {
+                Ok(()) => format!("“{name}” was ejected: it can be unplugged now."),
+                Err(e) => format!("Could not eject “{name}”: {e}"),
+            };
+            self.note = Some((msg, std::time::Instant::now()));
         }
         // Files sent by Finder (the last one is shown when several come at once).
         if let Some(p) = fv_platform::opened::take().pop() {

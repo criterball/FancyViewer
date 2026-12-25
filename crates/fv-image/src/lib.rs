@@ -17,6 +17,7 @@ pub mod geometry;
 pub mod jpegcrop;
 pub mod jpegq;
 pub mod model3d;
+pub mod raw;
 pub mod view;
 
 use craft_image_codecs as cc;
@@ -134,6 +135,12 @@ fn flat(img: image::RgbaImage) -> Result<Photo, String> {
 }
 
 pub fn open_bytes(bytes: &[u8]) -> Result<Photo, String> {
+    // A camera RAW file: developed from its sensor data (a RAW cannot be written back, so it is saved like a PNG).
+    if raw::is_raw(bytes)
+        && let Ok(img) = raw::develop(bytes, u32::MAX)
+    {
+        return flat(img);
+    }
     if bytes.starts_with(b"8BPS") {
         return flat(view::decode_psd(bytes, u32::MAX)?);
     }

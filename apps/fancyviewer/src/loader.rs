@@ -129,7 +129,7 @@ fn load(key: &Key, cache: &fv_thumb::Cache) -> Result<Picture, String> {
     }
     if key.full {
         let original = image_size(&key.path);
-        let img = fv_thumb::load(&key.path, fmt, key.size).map_err(|e| e.to_string())?;
+        let img = fv_thumb::load_full(&key.path, fmt, key.size).map_err(|e| e.to_string())?;
         return Ok(to_picture(img, original));
     }
     let meta = std::fs::metadata(&key.path).map_err(|e| e.to_string())?;

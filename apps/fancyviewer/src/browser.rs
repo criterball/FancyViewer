@@ -126,6 +126,8 @@ enum Act {
     Compare,
     /// A tool for this folder (right-click a folder).
     Tool(FolderTool, PathBuf),
+    /// Eject this drive (right-click a USB stick, card, disk image or share).
+    Eject(PathBuf),
 }
 
 #[derive(Clone, Copy)]
@@ -697,9 +699,13 @@ impl App {
         }
         let fav = self.prefs.favs.iter().position(|f| f == path);
         let root_on = self.prefs.root.as_deref() == Some(path);
+        let ejectable = self.drives.iter().any(|d| d.path == path && fv_platform::can_eject(d));
         r.context_menu(|ui| {
             if ui.button(format!("{}  Open", icons::OPEN)).clicked() {
                 acts.push(Act::Navigate(path.to_path_buf()));
+            }
+            if ejectable && ui.button("Eject").clicked() {
+                acts.push(Act::Eject(path.to_path_buf()));
             }
             if ui.button(format!("{}  Open in Finder", icons::EXPLORER)).clicked() {
                 acts.push(Act::Explorer(path.to_path_buf()));
@@ -1410,7 +1416,7 @@ impl App {
         if p(Key::S).is_some_and(|m| m.is_none()) {
             acts.push(Act::Slideshow(self.selected.unwrap_or(0)));
         }
-        // Stars: 0–5 (Ctrl+0 and Ctrl+5 too, like in the viewer; Ctrl+1–4 open the tools, as in the Tauri app).
+        // Stars: 0–5 (Ctrl+0 and Ctrl+5 too, like in the viewer; Ctrl+1–4 open the tools).
         for (k, n) in [(Key::Num0, 0u8), (Key::Num1, 1), (Key::Num2, 2), (Key::Num3, 3), (Key::Num4, 4), (Key::Num5, 5)]
         {
             if p(k).is_some_and(|m| !m.alt && !m.shift && (!m.command || n == 0 || n == 5)) {
@@ -1460,6 +1466,7 @@ impl App {
             return;
         }
         match a {
+            Act::Eject(p) => self.eject(&p, ctx),
             Act::Tool(t, p) => self.folder_tool(t, p, ctx),
             Act::Open(i) => self.open_entry(i),
             Act::Navigate(p) => self.nav = Some(p),

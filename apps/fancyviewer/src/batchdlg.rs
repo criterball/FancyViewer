@@ -1,4 +1,4 @@
-//! Batch (F3 / F4 in the browser), like the Tauri app's:
+//! Batch (F3 / F4 in the browser):
 //! * Convert / resize: copies into a new "Converted" folder (or a chosen one) — format, quality, size
 //!   (longest side, percent, fit inside), optionally the frame and watermark; originals never change.
 //! * Rename: a pattern ({name} {num} {year} … {folder}) with a live before → after list; refused while any

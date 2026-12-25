@@ -1,4 +1,4 @@
-//! Animated GIF and WebP in the viewer: every frame is decoded on a worker thread, then the
+//! Animated GIF, WebP and AVIF in the viewer: every frame is decoded on a worker thread, then the
 //! frames are shown in turn with their own timing, looping. Space pauses, as with a video.
 
 use std::path::{Path, PathBuf};
@@ -7,6 +7,25 @@ use std::time::{Duration, Instant};
 
 /// Longest side of a frame (as for still pictures in the viewer).
 const MAX_SIDE: u32 = 4096;
+
+/// The frames of an animation, empty for a still picture. An animated AVIF keeps its pictures in a
+/// video track, so it is read like a video.
+fn frames_of(bytes: &[u8], max_side: u32) -> Vec<fv_image::view::Frame> {
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && &bytes[8..12] == b"avis" {
+        let frames = fv_video::frames_bytes(bytes, max_side).unwrap_or_default();
+        if frames.len() < 2 {
+            return Vec::new();
+        }
+        return frames
+            .into_iter()
+            .map(|(img, delay_ms)| fv_image::view::Frame {
+                image: image::DynamicImage::ImageRgb8(img).to_rgba8(),
+                delay_ms,
+            })
+            .collect();
+    }
+    fv_image::view::decode_frames(bytes, max_side).unwrap_or_default()
+}
 
 pub struct Anim {
     pub path: PathBuf,
@@ -22,10 +41,7 @@ impl Anim {
         let (tx, rx) = channel();
         let (p, ctx2) = (path.to_path_buf(), ctx.clone());
         std::thread::spawn(move || {
-            let frames = std::fs::read(&p)
-                .ok()
-                .and_then(|b| fv_image::view::decode_frames(&b, MAX_SIDE).ok())
-                .unwrap_or_default();
+            let frames = std::fs::read(&p).ok().map(|b| frames_of(&b, MAX_SIDE)).unwrap_or_default();
             let _ = tx.send(frames);
             ctx2.request_repaint();
         });
@@ -34,7 +50,7 @@ impl Anim {
 
     /// Whether `ext` can hold an animation (checked before opening anything).
     pub fn may_move(ext: &str) -> bool {
-        matches!(ext, "gif" | "webp")
+        matches!(ext, "gif" | "webp" | "avif")
     }
 
     /// `true` once it is known to be an animation (more than one frame).

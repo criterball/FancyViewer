@@ -99,8 +99,7 @@ pub fn make(path: &Path, format: Format, size: u32) -> Result<Vec<u8>, ThumbErro
 /// (EXIF orientation). Used for thumbnails and for face detection.
 pub fn load(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, ThumbError> {
     let (orientation, embedded) = fv_meta::orientation_and_thumbnail(path, format);
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    let raw = format == Format::Cr3 || (format == Format::Tiff && RAW_EXTS.contains(&ext.as_str()));
+    let raw = is_raw_file(path, format);
     let img = match format {
         Format::Jpeg | Format::Png | Format::Gif | Format::Bmp | Format::Webp => {
             match decode_limited(ImageReader::new(BufReader::new(std::fs::File::open(path)?))) {
@@ -146,7 +145,11 @@ pub fn load(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, 
             return Err(ThumbError::Unsupported("a 3D file this large"));
         }
         Format::Model => return read_with(path, max_side, fv_image::model3d::picture),
-        // RAW without a big preview, or HEIC without FFmpeg: the embedded thumbnail if present.
+        // RAW without a big preview: developed from the sensor data when we can read it.
+        Format::Tiff | Format::Cr3 if let Ok(img) = read_with(path, max_side, fv_image::view::decode_raw) => {
+            return Ok(img);
+        }
+        // RAW we cannot develop, or HEIC without FFmpeg: the embedded thumbnail if present.
         Format::Tiff | Format::Heif | Format::Avif | Format::Cr3 => match embedded {
             Some(j) => decode_limited(ImageReader::new(Cursor::new(j)))?,
             None => return Err(ThumbError::Unsupported("this RAW/HEIC file (no embedded preview)")),
@@ -158,8 +161,26 @@ pub fn load(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, 
     Ok(orient(img, orientation))
 }
 
+/// Like [`load`], for the viewer's picture at full size: a camera RAW file is developed from its sensor data
+/// (the camera's embedded preview only when that fails).
+pub fn load_full(path: &Path, format: Format, max_side: u32) -> Result<DynamicImage, ThumbError> {
+    if is_raw_file(path, format)
+        && let Ok(img) = read_with(path, max_side, fv_image::view::decode_raw)
+    {
+        return Ok(img);
+    }
+    load(path, format, max_side)
+}
+
+/// A camera RAW file by its format and name.
+pub fn is_raw_file(path: &Path, format: Format) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    format == Format::Cr3 || (format == Format::Tiff && RAW_EXTS.contains(&ext.as_str())) || ext == "crw"
+}
+
 const RAW_EXTS: &[&str] = &[
-    "nef", "nrw", "cr2", "dng", "arw", "srf", "sr2", "orf", "pef", "rw2", "raf", "3fr", "erf", "kdc", "mrw", "srw",
+    "nef", "nrw", "cr2", "dng", "arw", "srf", "sr2", "orf", "pef", "rw2", "raf", "3fr", "erf", "kdc", "mrw", "srw", "rwl",
+    "fff", "mef", "dcr",
 ];
 
 /// The whole picture through the codec library (`fv-image`), upright, longest side at most `max_side`.

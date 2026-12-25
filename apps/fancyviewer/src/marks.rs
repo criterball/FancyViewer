@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-/// Which files the browser shows (for this session only, like the Tauri app).
+/// Which files the browser shows (for this session only).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum StarFilter {
     #[default]

@@ -35,6 +35,8 @@ pub(crate) struct Track {
     pub rotation: Option<u8>,
     /// Length in seconds.
     pub duration: f64,
+    /// AVI sound: the wave format tag and block size (ADPCM needs them).
+    pub wave: Option<(u16, u16)>,
 }
 
 impl Track {
@@ -112,7 +114,11 @@ impl Media {
 
 fn from_mp4(m: isobmff::Mp4File) -> Media {
     let track = |kind| {
-        let i = m.track_of_kind(kind)?;
+        // An animated picture (animated AVIF) keeps its frames in a "pict" track (its transparency in an
+        // "auxv" one, not read).
+        let i = m.track_of_kind(kind).or_else(|| {
+            (kind == isobmff::TrackKind::Video).then(|| m.tracks.iter().position(|t| &t.handler.0 == b"pict")).flatten()
+        })?;
         let t = &m.tracks[i];
         Some(Track {
             index: i,
@@ -124,6 +130,7 @@ fn from_mp4(m: isobmff::Mp4File) -> Media {
             height: t.height,
             rotation: t.display_rotation(),
             duration: t.duration as f64 / f64::from(t.timescale.max(1)),
+            wave: None,
         })
     };
     let (video, audio) = (track(isobmff::TrackKind::Video), track(isobmff::TrackKind::Audio));
@@ -151,6 +158,7 @@ fn from_mkv(m: matroska::MkvFile) -> Media {
             height: h,
             rotation: None,
             duration: (last - first.min(0)) as f64 * tick,
+            wave: None,
         })
     };
     let (video, audio) = (track(matroska::TrackKind::Video), track(matroska::TrackKind::Audio));
@@ -191,6 +199,7 @@ fn from_avi(a: avi::AviFile) -> Media {
             rotation: None,
             duration: at as f64 * tick,
             packets,
+            wave: s.audio.as_ref().map(|w| (w.format_tag, w.block_align)),
         })
     };
     let (video, audio) = (track(avi::StreamKind::Video), track(avi::StreamKind::Audio));
@@ -231,6 +240,7 @@ fn from_ts(f: mpegts::File) -> Media {
             height: 0,
             rotation: None,
             duration: (end - start) as f64 / 90_000.0,
+            wave: None,
         })
     };
     let (video, audio) = (track(mpegts::Kind::Video), track(mpegts::Kind::Audio));

@@ -307,6 +307,19 @@ fn date_of(p: &Path, tz: i32) -> (Option<Civil>, &'static str) {
     (f.fs_modified.map(|t| fv_model::civil::from_unix(t + i64::from(tz) * 60)), "file")
 }
 
+/// The name for a copy taken out of the Photos library, whose files have code names: the date taken,
+/// "2024-07-13 14.05.22.heic" (Finder shows colons as slashes, so dots in the time). `None` when the file
+/// has no date taken (the import date Photos gives its files says nothing about the picture).
+pub fn photos_copy_name(p: &Path) -> Option<String> {
+    let (date, from) = date_of(p, fv_platform::local_utc_offset_min());
+    let (y, mo, d, h, mi, s) = date.filter(|_| from == "taken")?;
+    if !(1..=9999).contains(&y) {
+        return None;
+    }
+    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())).unwrap_or_default();
+    Some(format!("{y:04}-{mo:02}-{d:02} {h:02}.{mi:02}.{s:02}{ext}"))
+}
+
 const TOKENS: &[&str] = &["name", "num", "year", "month", "day", "hour", "minute", "second", "folder"];
 
 /// Check a pattern; the message is for the user.

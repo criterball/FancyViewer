@@ -1,7 +1,6 @@
 //! `fv-app`: FancyViewer's application logic without any user interface: the edit session, photo information
 //! (ExifTool), lossless crop and removing information, wallpaper, file housekeeping with Undo. The native UI
-//! (`apps/fancyviewer`) calls it from worker threads. Moved here from the Tauri app's `src-tauri`
-//! (2026-11-27); the logic is the same, only the Tauri glue is gone.
+//! (`apps/fancyviewer`) calls it from worker threads.
 
 pub mod batch;
 pub mod create;
